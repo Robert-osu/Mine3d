@@ -428,6 +428,22 @@ func _server_physics_process(_delta: float) -> void:
 
 	bot_manager.spawn_configured_bots_if_needed()
 
+	# Dedicated server must generate terrain around bots itself.
+	# Do not depend on Player._ready() or a connected graphical client
+	# to call Planet.update_streaming().
+	var streaming_player: ServerPlayer = null
+	for player_variant in server_players.values():
+		var candidate: ServerPlayer = player_variant
+		if candidate.is_bot:
+			streaming_player = candidate
+			break
+
+	if streaming_player == null and not server_players.is_empty():
+		streaming_player = server_players.values()[0]
+
+	if streaming_player != null:
+		current_planet.update_streaming(streaming_player.position)
+
 	server_physics_tick += 1
 	snapshot_counter += 1
 
