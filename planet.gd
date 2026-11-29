@@ -248,7 +248,7 @@ func _process(_delta: float) -> void:
     apply_completed_chunk_data()
     apply_completed_section_data()
 
-    process_pending_block_creation()
+    _process_pending_initial_sections()
 
 
 func _build_section_mesh_job(
@@ -786,45 +786,6 @@ func _build_visible_cells(
 
     completed_mutex.unlock()
 
-func _is_solid_snapshot(
-    cell: Vector3i,
-    half_size: float,
-    radius_squared: float,
-    delta_snapshot: Dictionary,
-    has_deltas: bool
-) -> bool:
-
-    if cell.x < 0 or cell.x >= SIZE:
-        return false
-    if cell.y < 0 or cell.y >= SIZE:
-        return false
-    if cell.z < 0 or cell.z >= SIZE:
-        return false
-
-    if has_deltas:
-        if _is_destroyed_snapshot(cell, delta_snapshot):
-            return false
-
-    var dx := float(cell.x) + 0.5 - half_size
-    var dy := float(cell.y) + 0.5 - half_size
-    var dz := float(cell.z) + 0.5 - half_size
-
-    return dx * dx + dy * dy + dz * dz <= radius_squared
-
-func _is_destroyed_snapshot(
-    cell: Vector3i,
-    delta_snapshot: Dictionary
-) -> bool:
-
-    var section_id := get_global_section_key(cell)
-
-    if not delta_snapshot.has(section_id):
-        return false
-
-    var delta: PackedByteArray = delta_snapshot[section_id]
-    var index := get_local_section_index(cell)
-
-    return delta[index] != 0
 
 
 func apply_completed_chunk_data() -> void:
@@ -862,7 +823,7 @@ func apply_completed_chunk_data() -> void:
     chunk_data["pending_section_keys"] = section_build_data.keys()
     chunk_data["section_build_cursor"] = 0
 
-func process_pending_block_creation() -> void:
+func _process_pending_initial_sections() -> void:
     var budget: int = settings.sections_per_frame
 
     var chunk_keys: Array = chunks.keys()
@@ -961,32 +922,6 @@ func is_block_visible(cell: Vector3i) -> bool:
 # CHUNK MESH AND COLLISION
 # -----------------------------------------------------------------------------
 
-func _append_cell_faces(
-    cell: Vector3i,
-    section_origin: Vector3i,
-    vertices: PackedVector3Array,
-    normals: PackedVector3Array
-) -> void:
-    var block_origin := Vector3(cell - section_origin)
-
-    for face_index in range(6):
-        var direction: Vector3i = DIRECTIONS[face_index]
-        var neighbor: Vector3i = cell + direction
-
-        if is_solid(neighbor.x, neighbor.y, neighbor.z):
-            continue
-
-        var face: Array = FACE_VERTICES[face_index]
-
-        var a: Vector3 = block_origin + face[0]
-        var b: Vector3 = block_origin + face[1]
-        var c: Vector3 = block_origin + face[2]
-        var d: Vector3 = block_origin + face[3]
-
-        vertices.append_array([a, c, b, a, d, c])
-
-        for i in range(6):
-            normals.append(FACE_NORMALS[face_index])
 
 func _finish_section_geometry(
     chunk_key: Vector3i,
