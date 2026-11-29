@@ -9,7 +9,6 @@ var settings: GameSettings:
 
 @onready var camera_pivot: Node3D = $CameraPivot
 @onready var camera: Camera3D = $CameraPivot/Camera3D
-# @onready var coord_label: Label = $Player/DebugPanel/VBoxContainer/CoordLabel
 @onready var collision_shape: CollisionShape3D = $CollisionShape3D
 
 @onready var visual: Node3D = $Visual
@@ -19,13 +18,11 @@ var camera_rest_position := Vector3.ZERO
 
 const VISUAL_CORRECTION_SPEED := 12.0
 
-var vertical_speed := 0.0
 var heading := Vector3.FORWARD
 var pending_mining_requests: int = 0
 var spawn_ready := false
 var is_remote: bool = false
 
-var mining_ray: MeshInstance3D
 
 func _ready() -> void:
     if is_remote:
