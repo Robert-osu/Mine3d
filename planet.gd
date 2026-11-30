@@ -89,7 +89,7 @@ const SECTION_GEOMETRY = preload("res://planet_section_geometry.gd")
 const COORDINATES = preload("res://planet_coordinates.gd")
 
 const CHUNK_MANAGER_SCRIPT = preload("res://planet_chunk_manager.gd")
-var chunk_manager = CHUNK_MANAGER_SCRIPT.new(self)
+var chunk_manager
 
 var section_queue: Array[Vector3i] = []
 var queued_sections: Dictionary = {}
@@ -106,7 +106,7 @@ var section_worker_task_ids: Dictionary = {}
 # request_id -> result
 var completed_section_data: Dictionary = {}
 
-var section_mutex := Mutex.new()
+var section_mutex: Mutex
 var next_section_request_id: int = 0
 
 # Временные грани, появившиеся после разрушения блоков.
@@ -156,6 +156,11 @@ func _clear_temporary_section_faces(
 
 
 func _ready() -> void:
+    # Создаём объекты, которым нужна ссылка на готовый узел Planet,
+    # после завершения инициализации его полей.
+    chunk_manager = CHUNK_MANAGER_SCRIPT.new(self)
+    section_mutex = Mutex.new()
+
     add_to_group("planet")
 
     world_terrain_color = settings.terrain_color
