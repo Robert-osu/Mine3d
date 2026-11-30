@@ -66,15 +66,10 @@ const PlanetBlockStoreScript = preload("res://planet_block_store.gd")
 var block_store = PlanetBlockStoreScript.new()
 
 var terrain_material: StandardMaterial3D
-var last_center_chunk := Vector3i(-999999, -999999, -999999)
 
 # ID источника -> { center: Vector3i, above: Array[Vector3i] }.
-var streaming_source_cache: Dictionary = {}
-var streaming_centers: Array[Vector3i] = []
-var streaming_required_chunks: Dictionary = {}
 
 # Кэш расстояний сбрасывается только при изменении центров источников.
-var chunk_priority_cache: Dictionary = {}
 
 var chunk_queue: Array[Vector3i] = []
 var active_chunk_requests: Dictionary = {}
@@ -92,6 +87,9 @@ const SECTION_SNAPSHOT_SIZE: int = SECTION_SIZE + 2
 const SECTION_MESHER = preload("res://planet_section_mesher.gd")
 const SECTION_GEOMETRY = preload("res://planet_section_geometry.gd")
 const COORDINATES = preload("res://planet_coordinates.gd")
+
+const CHUNK_MANAGER_SCRIPT = preload("res://planet_chunk_manager.gd")
+var chunk_manager = CHUNK_MANAGER_SCRIPT.new(self)
 
 var section_queue: Array[Vector3i] = []
 var queued_sections: Dictionary = {}
@@ -561,7 +559,7 @@ func collect_finished_worker_tasks() -> void:
             "Chunk worker finished without a result. Re-queueing chunk: %s"
             % str(key)
         )
-        enqueue_chunk(key)
+        chunk_manager.enqueue_chunk(key)
 
 
 # -----------------------------------------------------------------------------
@@ -579,7 +577,7 @@ func start_chunk_jobs() -> void:
         and not chunk_queue.is_empty()
     ):
         # Сначала генерируем чанк, ближайший к игроку.
-        var key: Vector3i = pop_nearest_queued_chunk()
+        var key: Vector3i = chunk_manager.pop_nearest_queued_chunk()
 
         if not chunks.has(key):
             continue
@@ -1162,289 +1160,16 @@ func has_collision_at(world_position: Vector3) -> bool:
 
 func update_streaming(world_position: Vector3) -> void:
     # Совместимость со старым вызовом для одного локального игрока.
-    update_streaming_sources({"local": world_position})
+    chunk_manager.update_streaming_sources({"local": world_position})
 
 
 func update_streaming_sources(sources: Dictionary) -> void:
-    # Сначала обновляем компактное описание области каждого источника.
-    # ID обязателен: он позволяет обнаруживать добавление и удаление игроков.
-    var next_source_cache: Dictionary = {}
-    var next_centers: Array[Vector3i] = []
+    chunk_manager.update_streaming_sources(sources)
 
-    for source_id in sources:
-        var world_position: Variant = sources[source_id]
-        if typeof(world_position) != TYPE_VECTOR3:
-            push_warning("Ignoring invalid streaming source: %s" % str(source_id))
-            continue
-
-        var source_position: Vector3 = world_position
-        var local_position: Vector3 = to_local(source_position)
-        var radial_direction: Vector3 = local_position - get_planet_center()
-
-        if radial_direction.length_squared() < 0.0001:
-            continue
-
-        radial_direction = radial_direction.normalized()
-
-        var center_chunk := Vector3i(
-            floori(local_position.x / CHUNK_SIZE),
-            floori(local_position.y / CHUNK_SIZE),
-            floori(local_position.z / CHUNK_SIZE)
-        )
-
-        var above_chunks: Array[Vector3i] = []
-        for i in range(1, settings.air_chunks_above + 1):
-            var above_chunk := center_chunk + Vector3i(
-                roundi(radial_direction.x * i),
-                roundi(radial_direction.y * i),
-                roundi(radial_direction.z * i)
-            )
-
-            if is_valid_chunk(above_chunk):
-                above_chunks.append(above_chunk)
-
-        next_source_cache[source_id] = {
-            "center": center_chunk,
-            "above": above_chunks
-        }
-        next_centers.append(center_chunk)
-
-    # Перестраиваем области только при добавлении/удалении источника
-    # или изменении его центрального/воздушных чанков.
-    var sources_changed: bool = (
-        next_source_cache.size() != streaming_source_cache.size()
-    )
-
-    if not sources_changed:
-        for source_id in next_source_cache:
-            if not streaming_source_cache.has(source_id):
-                sources_changed = true
-                break
-
-            var next_data: Dictionary = next_source_cache[source_id]
-            var previous_data: Dictionary = streaming_source_cache[source_id]
-
-            if (
-                next_data["center"] != previous_data["center"]
-                or next_data["above"] != previous_data["above"]
-            ):
-                sources_changed = true
-                break
-
-    streaming_centers = next_centers
-
-    # Сохраняем поле для отладочной статистики.
-    if streaming_centers.is_empty():
-        last_center_chunk = Vector3i(-999999, -999999, -999999)
-    else:
-        last_center_chunk = streaming_centers[0]
-
-    if sources_changed:
-        streaming_source_cache = next_source_cache
-        chunk_priority_cache.clear()
-        streaming_required_chunks.clear()
-
-        # Объединяем загрузочные области всех источников.
-        for source_data_variant in streaming_source_cache.values():
-            var source_data: Dictionary = source_data_variant
-            var center_chunk: Vector3i = source_data["center"]
-
-            for z in range(-settings.load_radius, settings.load_radius + 1):
-                for y in range(-settings.load_radius, settings.load_radius + 1):
-                    for x in range(-settings.load_radius, settings.load_radius + 1):
-                        var key := center_chunk + Vector3i(x, y, z)
-
-                        if not is_valid_chunk(key):
-                            continue
-
-                        if not chunk_intersects_planet(key):
-                            continue
-
-                        streaming_required_chunks[key] = true
-
-            for above_chunk: Vector3i in source_data["above"]:
-                streaming_required_chunks[above_chunk] = true
-
-        # Создаём каждый необходимый чанк только один раз,
-        # даже если области нескольких игроков пересекаются.
-        for key_variant in streaming_required_chunks:
-            var key: Vector3i = key_variant
-            if not chunks.has(key):
-                create_chunk(key)
-
-    if sources_changed:
-        # Сохраняем уже загруженные чанки в unload_radius любого источника.
-        # Это также удерживает чанк, который был загружен другой областью.
-        var retained_chunks: Dictionary = streaming_required_chunks.duplicate()
-        var loaded_keys: Array = chunks.keys()
-
-        for key_variant in loaded_keys:
-            var key: Vector3i = key_variant
-
-            for center_chunk in streaming_centers:
-                if (
-                    absi(key.x - center_chunk.x) <= settings.unload_radius
-                    and absi(key.y - center_chunk.y) <= settings.unload_radius
-                    and absi(key.z - center_chunk.z) <= settings.unload_radius
-                ):
-                    retained_chunks[key] = true
-                    break
-
-        # Выгружаем только те чанки, которые больше не нужны ни одному источнику.
-        for key_variant in loaded_keys:
-            var key: Vector3i = key_variant
-            if not retained_chunks.has(key):
-                unload_chunk(key)
-
-func is_valid_chunk(key: Vector3i) -> bool:
-    var max_chunks: int = ceili(float(SIZE) / CHUNK_SIZE)
-    return (
-        key.x >= 0 and key.x < max_chunks
-        and key.y >= 0 and key.y < max_chunks
-        and key.z >= 0 and key.z < max_chunks
-    )
-
-
-func chunk_intersects_planet(key: Vector3i) -> bool:
-    var chunk_min := Vector3(
-        key.x * CHUNK_SIZE,
-        key.y * CHUNK_SIZE,
-        key.z * CHUNK_SIZE
-    )
-
-    var chunk_max := chunk_min + Vector3.ONE * CHUNK_SIZE
-    var center := get_planet_center()
-
-    var closest := center.clamp(chunk_min, chunk_max)
-    var min_distance_squared := closest.distance_squared_to(center)
-
-    # Чанк должен пересекать объём планеты.
-    return min_distance_squared <= RADIUS * RADIUS
-
-
-func create_chunk(key: Vector3i) -> void:
-    var root := Node3D.new()
-    root.name = "Chunk_%d_%d_%d" % [key.x, key.y, key.z]
-
-    root.position = Vector3(
-        key.x * CHUNK_SIZE,
-        key.y * CHUNK_SIZE,
-        key.z * CHUNK_SIZE
-    )
-
-    add_child(root)
-
-    chunks[key] = {
-        "root": root,
-        "sections": {},
-        "request_id": -1,
-        "generated": false
-    }
-
-    enqueue_chunk(key, false)
-
-func unload_chunk(key: Vector3i) -> void:
-    if not chunks.has(key):
-        return
-
-    var chunk_data: Dictionary = chunks[key]
-    var root: Node3D = chunk_data["root"]
-    root.queue_free()
-
-    # Удаляем ожидающие секции этого чанка.
-    for z in range(SECTIONS_PER_CHUNK):
-        for y in range(SECTIONS_PER_CHUNK):
-            for x in range(SECTIONS_PER_CHUNK):
-
-                var section_key := Vector3i(x, y, z)
-
-                var section_id := make_section_id(
-                    key,
-                    section_key
-                )
-
-                section_queue.erase(section_id)
-                queued_sections.erase(section_id)
-
-                # Инвалидируем старую версию.
-                section_versions[section_id] = (
-                    int(section_versions.get(section_id, 0)) + 1
-                )
-
-    chunks.erase(key)
-    chunk_queue.erase(key)
-    active_chunk_requests.erase(key)
-    chunk_priority_cache.erase(key)
-
-
-
-func chunk_priority_distance(key: Vector3i) -> int:
-    # Кэш устраняет повторный перебор источников при сортировке
-    # и выборе каждого следующего чанка из очереди.
-    if chunk_priority_cache.has(key):
-        return int(chunk_priority_cache[key])
-
-    var best_distance: int = 2147483647
-
-    for center_chunk in streaming_centers:
-        var dx: int = key.x - center_chunk.x
-        var dy: int = key.y - center_chunk.y
-        var dz: int = key.z - center_chunk.z
-        var distance: int = dx * dx + dy * dy + dz * dz
-
-        if distance < best_distance:
-            best_distance = distance
-
-    chunk_priority_cache[key] = best_distance
-    return best_distance
-
-
-func _sort_chunk_keys_near_player(a: Vector3i, b: Vector3i) -> bool:
-    return chunk_priority_distance(a) < chunk_priority_distance(b)
-
-
-func pop_nearest_queued_chunk() -> Vector3i:
-    if chunk_queue.is_empty():
-        return Vector3i(-1, -1, -1)
-
-    var best_index: int = 0
-    var best_distance: int = chunk_priority_distance(chunk_queue[0])
-
-    for i in range(1, chunk_queue.size()):
-        var candidate_distance: int = chunk_priority_distance(chunk_queue[i])
-        if candidate_distance < best_distance:
-            best_distance = candidate_distance
-            best_index = i
-
-    return chunk_queue.pop_at(best_index)
-
-
-func enqueue_chunk(key: Vector3i, high_priority: bool = false) -> void:
-    if not chunks.has(key):
-        return
-    chunk_queue.erase(key)
-    if high_priority:
-        chunk_queue.push_front(key)
-    else:
-        chunk_queue.append(key)
 
 func is_chunk_ready_at(world_position: Vector3) -> bool:
-    var local_position := to_local(world_position)
+    return chunk_manager.is_chunk_ready_at(world_position)
 
-    var cell := Vector3i(
-        floori(local_position.x / BLOCK_SIZE),
-        floori(local_position.y / BLOCK_SIZE),
-        floori(local_position.z / BLOCK_SIZE)
-    )
-
-    var key := index_to_chunk(cell)
-
-    if not chunks.has(key):
-        return false
-
-    var chunk_data: Dictionary = chunks[key]
-
-    return bool(chunk_data.get("generated", false))
 
 func _clear_section_geometry(
     chunk_key: Vector3i,
@@ -1665,7 +1390,7 @@ Center chunk: %s
         waiting_chunk_results,
 
         pending_initial_sections,
-        str(last_center_chunk)
+        str(chunk_manager.last_center_chunk)
     ]
 
     var section_text := """
@@ -1718,15 +1443,7 @@ func configure_world(
     if is_instance_valid(terrain_material):
         terrain_material.albedo_color = world_terrain_color
 
-    last_center_chunk = Vector3i(
-        -999999,
-        -999999,
-        -999999
-    )
-    streaming_source_cache.clear()
-    streaming_centers.clear()
-    streaming_required_chunks.clear()
-    chunk_priority_cache.clear()
+    chunk_manager.reset()
 
     return true
 
