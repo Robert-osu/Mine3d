@@ -1008,7 +1008,7 @@ func get_debug_stats() -> Dictionary:
     var waiting_chunk_results := completed_chunk_data.size()
     completed_mutex.unlock()
 
-    var waiting_section_results: int = section_manager.get_waiting_result_count()
+    var section_stats: Dictionary = section_manager.get_debug_stats()
 
     # Производительность.
     var fps := Engine.get_frames_per_second()
@@ -1080,12 +1080,12 @@ Waiting section results: %d
 
 Temporary sections: %d
 """ % [
-        section_manager.section_queue.size(),
-        section_manager.queued_sections.size(),
+        section_stats["queue"],
+        section_stats["queued"],
 
-        section_manager.section_worker_task_ids.size(),
-        section_manager.active_section_requests.size(),
-        waiting_section_results,
+        section_stats["worker_tasks"],
+        section_stats["active_requests"],
+        section_stats["waiting_results"],
 
         temporary_sections
     ]
