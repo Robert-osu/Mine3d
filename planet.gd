@@ -89,6 +89,7 @@ var next_request_id: int = 0
 # -----------------------------------------------------------------------------
 
 const SECTION_SNAPSHOT_SIZE: int = SECTION_SIZE + 2
+const SECTION_MESHER = preload("res://planet_section_mesher.gd")
 
 var section_queue: Array[Vector3i] = []
 var queued_sections: Dictionary = {}
@@ -269,64 +270,13 @@ func _build_section_mesh_job(
     snapshot: PackedByteArray
 ) -> void:
 
-    var vertices := PackedVector3Array()
-    var normals := PackedVector3Array()
-
-    var size: int = SECTION_SNAPSHOT_SIZE
-
-    # Индекс блока внутри снимка.
-    # Координаты секции начинаются с 1,
-    # поскольку нулевой слой — внешняя граница.
-    for z in range(SECTION_SIZE):
-        for y in range(SECTION_SIZE):
-            for x in range(SECTION_SIZE):
-
-                var sx: int = x + 1
-                var sy: int = y + 1
-                var sz: int = z + 1
-
-                var index: int = (
-                    sz * size * size
-                    + sy * size
-                    + sx
-                )
-
-                if snapshot[index] == 0:
-                    continue
-
-                var block_origin := Vector3(x, y, z)
-
-                for face_index in range(6):
-                    var direction: Vector3i = DIRECTIONS[face_index]
-
-                    var nx: int = sx + direction.x
-                    var ny: int = sy + direction.y
-                    var nz: int = sz + direction.z
-
-                    var neighbor_index: int = (
-                        nz * size * size
-                        + ny * size
-                        + nx
-                    )
-
-                    # Сосед существует — грань не нужна.
-                    if snapshot[neighbor_index] == 1:
-                        continue
-
-                    var face: Array = FACE_VERTICES[face_index]
-
-                    var a: Vector3 = block_origin + face[0]
-                    var b: Vector3 = block_origin + face[1]
-                    var c: Vector3 = block_origin + face[2]
-                    var d: Vector3 = block_origin + face[3]
-
-                    vertices.append_array([
-                        a, c, b,
-                        a, d, c
-                    ])
-
-                    for i in range(6):
-                        normals.append(FACE_NORMALS[face_index])
+    var geometry: Dictionary = SECTION_MESHER.build(
+        snapshot,
+        SECTION_SIZE,
+        DIRECTIONS,
+        FACE_VERTICES,
+        FACE_NORMALS
+    )
 
     # Передаём результат главному потоку.
     section_mutex.lock()
@@ -337,8 +287,8 @@ func _build_section_mesh_job(
         "section_key": section_key,
         "request_id": request_id,
         "version": version,
-        "vertices": vertices,
-        "normals": normals
+        "vertices": geometry["vertices"],
+        "normals": geometry["normals"]
     }
 
     section_mutex.unlock()
