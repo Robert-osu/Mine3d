@@ -1323,8 +1323,7 @@ func update_streaming_sources(sources: Dictionary) -> void:
 
     streaming_centers = next_centers
 
-    # Сохраняем старое поле для отладочной статистики и прежнего
-    # приоритета очереди. Многоточечный приоритет будет отдельным шагом.
+    # Сохраняем поле для отладочной статистики.
     if streaming_centers.is_empty():
         last_center_chunk = Vector3i(-999999, -999999, -999999)
     else:
@@ -1465,6 +1464,7 @@ func unload_chunk(key: Vector3i) -> void:
     chunks.erase(key)
     chunk_queue.erase(key)
     active_chunk_requests.erase(key)
+    chunk_priority_cache.erase(key)
 
 
 
@@ -1870,6 +1870,7 @@ func configure_world(
     streaming_source_cache.clear()
     streaming_centers.clear()
     streaming_required_chunks.clear()
+    chunk_priority_cache.clear()
 
     return true
 
