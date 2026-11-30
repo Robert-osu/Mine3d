@@ -1530,7 +1530,8 @@ func pop_nearest_queued_chunk() -> Vector3i:
     if chunk_queue.is_empty():
         return Vector3i(-1, -1, -1)
 
-    var best_index: int = 0    var best_distance: int = chunk_priority_distance(chunk_queue[0])
+    var best_index: int = 0
+    var best_distance: int = chunk_priority_distance(chunk_queue[0])
 
     for i in range(1, chunk_queue.size()):
         var candidate_distance: int = chunk_priority_distance(chunk_queue[i])
