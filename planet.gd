@@ -91,6 +91,7 @@ var next_request_id: int = 0
 const SECTION_SNAPSHOT_SIZE: int = SECTION_SIZE + 2
 const SECTION_MESHER = preload("res://planet_section_mesher.gd")
 const SECTION_GEOMETRY = preload("res://planet_section_geometry.gd")
+const COORDINATES = preload("res://planet_coordinates.gd")
 
 var section_queue: Array[Vector3i] = []
 var queued_sections: Dictionary = {}
@@ -845,16 +846,10 @@ func _process_pending_initial_sections() -> void:
             chunk_data["generated"] = true
 
 func get_section_key(cell: Vector3i) -> Vector3i:
-    var local_cell := Vector3i(
-        posmod(cell.x, CHUNK_SIZE),
-        posmod(cell.y, CHUNK_SIZE),
-        posmod(cell.z, CHUNK_SIZE)
-    )
-
-    return Vector3i(
-        floori(float(local_cell.x) / SECTION_SIZE),
-        floori(float(local_cell.y) / SECTION_SIZE),
-        floori(float(local_cell.z) / SECTION_SIZE)
+    return COORDINATES.get_section_key(
+        cell,
+        CHUNK_SIZE,
+        SECTION_SIZE
     )
 
 
@@ -862,9 +857,11 @@ func get_section_origin(
     chunk_key: Vector3i,
     section_key: Vector3i
 ) -> Vector3i:
-    return (
-        chunk_key * CHUNK_SIZE
-        + section_key * SECTION_SIZE
+    return COORDINATES.get_section_origin(
+        chunk_key,
+        section_key,
+        CHUNK_SIZE,
+        SECTION_SIZE
     )
 
 
@@ -1027,10 +1024,9 @@ func destroy_block(cell: Vector3i) -> bool:
 
 
 func index_to_chunk(cell: Vector3i) -> Vector3i:
-    return Vector3i(
-        floori(float(cell.x) / CHUNK_SIZE),
-        floori(float(cell.y) / CHUNK_SIZE),
-        floori(float(cell.z) / CHUNK_SIZE)
+    return COORDINATES.index_to_chunk(
+        cell,
+        CHUNK_SIZE
     )
 
 
