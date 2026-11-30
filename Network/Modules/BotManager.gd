@@ -92,7 +92,7 @@ func create_bot_player(requested_name: String = "") -> int:
 		"is_bot": true
 	}
 
-	print("BOT PLAYER CREATED | ID: %d | NAME: %s" % [bot_id, bot_name])
+	GameConfig.log("BOT PLAYER CREATED | ID: %d | NAME: %s" % [bot_id, bot_name])
 	network._broadcast_player_list()
 	return bot_id
 
@@ -192,4 +192,4 @@ func spawn_configured_bots_if_needed() -> void:
 		create_bot_player("Bot %d" % (index + 1))
 
 	if configured_bot_count > 0:
-		print("BOT PLAYERS READY | COUNT: %d" % configured_bot_count)
+		GameConfig.log("BOT PLAYERS READY | COUNT: %d" % configured_bot_count)
