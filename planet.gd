@@ -463,12 +463,22 @@ func create_section_snapshot(
     )
 
     var origin := get_section_origin(chunk_key, section_key)
+    var size: int = SIZE
+    var radius_twice: int = roundi(RADIUS * 2.0)
+    var radius_squared: int = radius_twice * radius_twice
 
     for z in range(-1, SECTION_SIZE + 1):
-        for y in range(-1, SECTION_SIZE + 1):
-            for x in range(-1, SECTION_SIZE + 1):
+        var gz: int = origin.z + z
+        var dz: int = gz * 2 + 1 - size
+        var dz_squared: int = dz * dz
 
-                var cell := origin + Vector3i(x, y, z)
+        for y in range(-1, SECTION_SIZE + 1):
+            var gy: int = origin.y + y
+            var dy: int = gy * 2 + 1 - size
+            var dyz_squared: int = dy * dy + dz_squared
+
+            for x in range(-1, SECTION_SIZE + 1):
+                var gx: int = origin.x + x
 
                 var index := (
                     (z + 1) * SECTION_SNAPSHOT_SIZE * SECTION_SNAPSHOT_SIZE
@@ -476,11 +486,22 @@ func create_section_snapshot(
                     + (x + 1)
                 )
 
-                snapshot[index] = 1 if is_solid(
-                    cell.x,
-                    cell.y,
-                    cell.z
-                ) else 0
+                if (
+                    gx < 0 or gx >= size
+                    or gy < 0 or gy >= size
+                    or gz < 0 or gz >= size
+                ):
+                    continue
+
+                var dx: int = gx * 2 + 1 - size
+
+                if dx * dx + dyz_squared > radius_squared:
+                    continue
+
+                if block_store.is_destroyed_at(gx, gy, gz):
+                    continue
+
+                snapshot[index] = 1
 
     return snapshot
 
