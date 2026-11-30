@@ -82,7 +82,8 @@ func _ready() -> void:
     var spawn_direction: Vector3 = (spawn_position - planet_center).normalized()
 
     global_position = spawn_position
-    planet.update_streaming(global_position)
+    if not multiplayer.is_server():
+        planet.update_streaming(global_position)
 
     # Не ждём бесконечно, если точка появления повреждена
     # или нужная секция мира не смогла сгенерироваться.
@@ -263,8 +264,10 @@ func _physics_process(delta: float) -> void:
         mine_requests_this_tick
     )
 
-    # Обновляем чанки.
-    planet.update_streaming(global_position)
+    # Клиент загружает область вокруг локального персонажа.
+    # На сервере источниками управляет Network по всему server_players.
+    if not multiplayer.is_server():
+        planet.update_streaming(global_position)
 
 
 func update_orientation(up: Vector3) -> void:
