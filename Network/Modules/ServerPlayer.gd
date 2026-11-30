@@ -2,14 +2,6 @@
 extends RefCounted
 class_name ServerPlayer
 
-# отвечает за скорость, ускорение, гравитацию и прыжки
-
-const BLOCK_SIZE: float = 1.0
-
-const COLLISION_RADIUS: float = VoxelCollision.COLLISION_RADIUS
-const COLLISION_HEIGHT: float = VoxelCollision.COLLISION_HEIGHT
-
-
 # Идентификатор сетевого соединения или зарезервированный ID бота.
 var peer_id: int
 
@@ -47,34 +39,9 @@ var input_queue: Array[Dictionary] = []
 
 var grounded: bool = false
 
-# Параметры движения.
-const MOVE_SPEED := 50.0
-const ACCELERATION := 20.0
-const GRAVITY := 6.6
-const JUMP_FORCE := 10.5
-
-
 func _init(id: int, spawn_position: Vector3) -> void:
     peer_id = id
     position = spawn_position
-
-# Проверяем, было ли только что нажато действие.
-func is_button_just_pressed(button: int) -> bool:
-    return (
-        (buttons & button) != 0
-        and (previous_buttons & button) == 0
-    )
-
-func test_move(planet: Planet, delta: float) -> void:
-    var movement := heading * MOVE_SPEED * delta
-
-    position = VoxelCollision.move_capsule(
-        planet,
-        position,
-        movement
-    )
-
-    
 
 # Добавляем полученный инпут в очередь.
 func set_input(
