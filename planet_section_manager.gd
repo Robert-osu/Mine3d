@@ -296,7 +296,7 @@ func create_section_snapshot(
         * SECTION_SNAPSHOT_SIZE
     )
 
-    var origin := planet.get_section_origin(chunk_key, section_key)
+    var origin: Vector3i = planet.get_section_origin(chunk_key, section_key)
     var size: int = planet.SIZE
     var radius_twice: int = roundi(planet.RADIUS * 2.0)
     var radius_squared: int = radius_twice * radius_twice
