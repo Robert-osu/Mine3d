@@ -128,7 +128,8 @@ func create_chunk_snapshot(
         for y in range(base.y - 1, base.y + sections_per_chunk + 1):
             for x in range(base.x - 1, base.x + sections_per_chunk + 1):
                 var section_id := Vector3i(x, y, z)
-                if section_deltas.has(section_id):
-                    result[section_id] = section_deltas[section_id]
+                var delta: Variant = section_deltas.get(section_id)
+                if delta != null:
+                    result[section_id] = delta
 
     return result
