@@ -696,13 +696,15 @@ func _build_visible_cells(
                     z / SECTION_SIZE
                 )
 
-                var section_data: Dictionary = section_build_data.get(
-                    section_key,
-                    {
+                var section_data: Dictionary
+
+                if section_build_data.has(section_key):
+                    section_data = section_build_data[section_key]
+                else:
+                    section_data = {
                         "vertices": PackedVector3Array(),
                         "normals": PackedVector3Array()
                     }
-                )
 
                 var vertices: PackedVector3Array = section_data["vertices"]
                 var normals: PackedVector3Array = section_data["normals"]
