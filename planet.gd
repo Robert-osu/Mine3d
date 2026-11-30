@@ -62,7 +62,8 @@ var chunks: Dictionary = {}
 # Глобальное хранилище изменений.
 # Ключ — глобальная координата секции.
 # Значение — PackedByteArray из 512 элементов.
-var block_store: PlanetBlockStore = PlanetBlockStore.new()
+const PlanetBlockStoreScript = preload("res://planet_block_store.gd")
+var block_store = PlanetBlockStoreScript.new()
 
 var terrain_material: StandardMaterial3D
 var last_center_chunk := Vector3i(-999999, -999999, -999999)
