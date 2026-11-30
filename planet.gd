@@ -1684,6 +1684,22 @@ func get_local_section_index(cell: Vector3i) -> int:
     )
 
 
+func get_section_deltas_snapshot() -> Dictionary:
+    # WorldNetwork получает независимый снимок, не внутренний словарь Planet.
+    return section_deltas.duplicate(true)
+
+
+func apply_section_delta(
+    section_key: Vector3i,
+    delta: PackedByteArray
+) -> bool:
+    if delta.size() != SECTION_SIZE * SECTION_SIZE * SECTION_SIZE:
+        return false
+
+    section_deltas[section_key] = delta.duplicate()
+    return true
+
+
 func is_block_destroyed(cell: Vector3i) -> bool:
     # На нетронутой планете сразу выходим.
     if section_deltas.is_empty():
