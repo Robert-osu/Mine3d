@@ -681,7 +681,8 @@ func start_chunk_jobs() -> void:
 
     while (
         started < settings.max_chunks_per_frame
-        and active_chunk_requests.size() < settings.max_parallel_chunks
+        # Считаем реальные задачи, включая работу по уже выгруженным чанкам.
+        and worker_task_ids.size() < settings.max_parallel_chunks
         and not chunk_queue.is_empty()
     ):
         # Сначала генерируем чанк, ближайший к игроку.
