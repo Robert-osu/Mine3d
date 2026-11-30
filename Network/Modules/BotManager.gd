@@ -4,7 +4,6 @@ class_name BotManager
 # Создание ботов и управление жизненным циклом их независимых агентов.
 
 const BOT_ID_START: int = -1000000
-const MAX_CONFIGURED_BOTS: int = 32
 
 var network: Node
 var agents: Dictionary = {}
@@ -33,14 +32,14 @@ func configure_from_args(args: PackedStringArray) -> void:
 			configured_bot_count = clampi(
 				argument.trim_prefix("--bots=").to_int(),
 				0,
-				MAX_CONFIGURED_BOTS
+				network.settings.max_bots
 			)
 			return
 		if argument == "--bots" and index + 1 < args.size():
 			configured_bot_count = clampi(
 				args[index + 1].to_int(),
 				0,
-				MAX_CONFIGURED_BOTS
+				network.settings.max_bots
 			)
 			return
 
@@ -60,8 +59,8 @@ func create_bot_player(requested_name: String = "") -> int:
 		if existing_player.is_bot:
 			active_bot_count += 1
 
-	if active_bot_count >= MAX_CONFIGURED_BOTS:
-		push_warning("Bot limit reached: %d" % MAX_CONFIGURED_BOTS)
+	if active_bot_count >= network.settings.max_bots:
+		push_warning("Bot limit reached: %d" % network.settings.max_bots)
 		return 0
 
 	while network.server_players.has(next_bot_id) or network.connected_players.has(next_bot_id):
