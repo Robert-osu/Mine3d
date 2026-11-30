@@ -2,6 +2,7 @@
 extends Node
 
 const BOT_MANAGER_SCRIPT = preload("res://Network/Modules/BotManager.gd")
+const MOVEMENT_SIMULATOR_SCRIPT = preload("res://Network/Modules/MovementSimulator.gd")
 
 # ============================================================
 # NETWORK
@@ -86,7 +87,6 @@ const INPUT_RATE_WINDOW_TICKS: int = 60
 const MAX_INPUT_RPCS_PER_WINDOW: int = 90
 
 # Защита от неограниченного ускорения падения и роста очереди ввода.
-const MAX_FALL_SPEED: float = 30.0
 const MAX_PENDING_INPUTS: int = 240
 
 # ============================================================
@@ -490,7 +490,7 @@ func _simulate_server_player(
 		return
 
 	# Время симуляции задаёт серверный physics tick, а не клиентский пакет.
-	var result := _simulate_movement(
+	var result := MOVEMENT_SIMULATOR_SCRIPT.simulate(
 		current_planet,
 		server_player.position,
 		server_player.velocity,
@@ -680,7 +680,7 @@ func process_local_player(
 		pending_inputs.pop_front()
 
 	# Сразу выполняем локальное предсказание.
-	var result := _simulate_movement(
+	var result := MOVEMENT_SIMULATOR_SCRIPT.simulate(
 		current_planet,
 		player.global_position,
 		local_velocity,
@@ -1074,7 +1074,7 @@ func _reconcile_player(
 	# предсказанного движения и повторяющимся ошибкам reconciliation.
 	for replay_index in range(pending_inputs.size()):
 		var frame: Dictionary = pending_inputs[replay_index]
-		var result := _simulate_movement(
+		var result := MOVEMENT_SIMULATOR_SCRIPT.simulate(
 			current_planet,
 			corrected_position,
 			corrected_velocity,
@@ -1122,7 +1122,7 @@ func _reconcile_player(
 # SHARED MOVEMENT SIMULATION
 # ============================================================
 
-func _simulate_movement(
+func MOVEMENT_SIMULATOR_SCRIPT.simulate(
 	current_planet: Planet,
 	current_position: Vector3,
 	current_velocity: Vector3,
@@ -1382,18 +1382,7 @@ func _transport_tangent_heading(
 # Выбираем мировую ось, наименее параллельную нормали поверхности.
 # Поэтому проекция не вырождается ни на одном из полюсов.
 func _get_tangent_fallback(up: Vector3) -> Vector3:
-	var surface_up := up.normalized()
-	var fallback_axis := Vector3.RIGHT
-	var alignment := absf(surface_up.dot(fallback_axis))
-
-	if absf(surface_up.dot(Vector3.UP)) < alignment:
-		fallback_axis = Vector3.UP
-		alignment = absf(surface_up.dot(fallback_axis))
-
-	if absf(surface_up.dot(Vector3.FORWARD)) < alignment:
-		fallback_axis = Vector3.FORWARD
-
-	return fallback_axis.slide(surface_up).normalized()
+	return MOVEMENT_SIMULATOR_SCRIPT.get_tangent_fallback(up)
 
 
 func _interpolate_spherical_position(
