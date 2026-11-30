@@ -177,8 +177,8 @@ func _start_server_console() -> void:
 	_server_command_file_path = ProjectSettings.globalize_path(SERVER_COMMAND_FILE)
 	_server_command_state_path = ProjectSettings.globalize_path(SERVER_COMMAND_STATE_FILE)
 	_load_server_command_offset()
-	print("SERVER COMMAND FILE READY | APPEND COMMANDS TO: %s" % _server_command_file_path)
-	print("SERVER COMMANDS | FORMAT: bot add [count] | PROCESSED LINES ARE REMEMBERED")
+	GameConfig.log("SERVER COMMAND FILE READY | APPEND COMMANDS TO: %s" % _server_command_file_path)
+	GameConfig.log("SERVER COMMANDS | FORMAT: bot add [count] | PROCESSED LINES ARE REMEMBERED")
 
 
 func _load_server_command_offset() -> void:
@@ -248,18 +248,18 @@ func _handle_server_console_command(command: String) -> void:
 
 	var parts := command.split(" ", false)
 	if parts.size() < 2 or parts[0].to_lower() != "bot" or parts[1].to_lower() != "add":
-		print("SERVER CONSOLE | UNKNOWN COMMAND: %s | USE: bot add [count]" % command)
+		GameConfig.log("SERVER CONSOLE | UNKNOWN COMMAND: %s | USE: bot add [count]" % command)
 		return
 
 	var count := 1
 	if parts.size() >= 3:
 		if not parts[2].is_valid_int():
-			print("SERVER CONSOLE | INVALID COUNT: %s" % parts[2])
+			GameConfig.log("SERVER CONSOLE | INVALID COUNT: %s" % parts[2])
 			return
 		count = parts[2].to_int()
 
 	if parts.size() > 3 or count < 1:
-		print("SERVER CONSOLE | USAGE: bot add [count]")
+		GameConfig.log("SERVER CONSOLE | USAGE: bot add [count]")
 		return
 
 	var added := 0
@@ -268,7 +268,7 @@ func _handle_server_console_command(command: String) -> void:
 			break
 		added += 1
 
-	print("SERVER CONSOLE | BOTS ADDED: %d/%d" % [added, count])
+	GameConfig.log("SERVER CONSOLE | BOTS ADDED: %d/%d" % [added, count])
 
 
 func _on_peer_connected(_id: int) -> void:
