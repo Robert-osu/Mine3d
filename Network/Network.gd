@@ -1519,6 +1519,16 @@ func _update_remote_players() -> void:
 		if not is_instance_valid(remote_player):
 			continue
 
+		# Дальность влияет только на отображение модели. Снимки и история
+		# удалённого игрока продолжают обрабатываться независимо от видимости.
+		if is_instance_valid(local_player):
+			var visibility_distance := settings.remote_player_visibility_distance
+			remote_player.visible = (
+				remote_player.global_position.distance_squared_to(
+					local_player.global_position
+				) <= visibility_distance * visibility_distance
+			)
+
 		var history: Array = remote_snapshots[player_id]
 		if history.is_empty():
 			continue
