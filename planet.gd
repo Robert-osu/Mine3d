@@ -825,7 +825,7 @@ func _process_pending_initial_sections() -> void:
     if chunk_keys.is_empty():
         return
 
-    chunk_keys.sort_custom(_sort_chunk_keys_near_player)
+    chunk_keys.sort_custom(chunk_manager._sort_chunk_keys_near_player)
 
     for key in chunk_keys:
         if budget <= 0:
