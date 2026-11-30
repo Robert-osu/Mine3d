@@ -17,6 +17,7 @@ var visual_rest_position := Vector3.ZERO
 var camera_rest_position := Vector3.ZERO
 
 const VISUAL_CORRECTION_SPEED := 12.0
+const CONNECTION_TIMEOUT_MSEC: int = 30000
 
 var heading := Vector3.FORWARD
 var pending_mining_requests: int = 0
@@ -46,7 +47,6 @@ func _ready() -> void:
     # Клиент ждёт подтверждения подключения и настройки мира.
     if not multiplayer.is_server():
         var connection_wait_started := Time.get_ticks_msec()
-        const CONNECTION_TIMEOUT_MSEC: int = 30000
 
         while not Network.connection_network.connected:
             if not multiplayer.has_multiplayer_peer():
