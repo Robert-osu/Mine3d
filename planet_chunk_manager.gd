@@ -172,11 +172,11 @@ func chunk_intersects_planet(key: Vector3i) -> bool:
         key.z * planet.CHUNK_SIZE
     )
 
-    var chunk_max := chunk_min + Vector3.ONE * planet.CHUNK_SIZE
-    var center := planet.get_planet_center()
+    var chunk_max: Vector3 = chunk_min + Vector3.ONE * planet.CHUNK_SIZE
+    var center: Vector3 = planet.get_planet_center()
 
-    var closest := center.clamp(chunk_min, chunk_max)
-    var min_distance_squared := closest.distance_squared_to(center)
+    var closest: Vector3 = center.clamp(chunk_min, chunk_max)
+    var min_distance_squared: float = closest.distance_squared_to(center)
 
     # Чанк должен пересекать объём планеты.
     return min_distance_squared <= planet.RADIUS * planet.RADIUS
@@ -217,7 +217,7 @@ func unload_chunk(key: Vector3i) -> void:
         for y in range(planet.SECTIONS_PER_CHUNK):
             for x in range(planet.SECTIONS_PER_CHUNK):
                 var section_key := Vector3i(x, y, z)
-                var section_id := planet.make_section_id(key, section_key)
+                var section_id: Vector3i = planet.make_section_id(key, section_key)
 
                 planet.section_queue.erase(section_id)
                 planet.queued_sections.erase(section_id)
@@ -285,7 +285,7 @@ func enqueue_chunk(key: Vector3i, high_priority: bool = false) -> void:
 
 
 func is_chunk_ready_at(world_position: Vector3) -> bool:
-    var local_position := planet.to_local(world_position)
+    var local_position: Vector3 = planet.to_local(world_position)
 
     var cell := Vector3i(
         floori(local_position.x / planet.BLOCK_SIZE),
@@ -293,7 +293,7 @@ func is_chunk_ready_at(world_position: Vector3) -> bool:
         floori(local_position.z / planet.BLOCK_SIZE)
     )
 
-    var key := planet.index_to_chunk(cell)
+    var key: Vector3i = planet.index_to_chunk(cell)
 
     if not planet.chunks.has(key):
         return false
