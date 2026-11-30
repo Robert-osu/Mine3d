@@ -45,8 +45,26 @@ func _ready() -> void:
 
     # Клиент ждёт подтверждения подключения и настройки мира.
     if not multiplayer.is_server():
+        var connection_wait_started := Time.get_ticks_msec()
+        const CONNECTION_TIMEOUT_MSEC: int = 30000
+
         while not Network.connection_network.connected:
             if not multiplayer.has_multiplayer_peer():
+                push_error("Player initialization aborted: multiplayer peer is unavailable.")
+                return
+
+            if (
+                multiplayer.multiplayer_peer.get_connection_status()
+                == MultiplayerPeer.CONNECTION_DISCONNECTED
+            ):
+                push_error("Player initialization aborted: connection to server was lost.")
+                return
+
+            if Time.get_ticks_msec() - connection_wait_started >= CONNECTION_TIMEOUT_MSEC:
+                push_error(
+                    "Player initialization timed out while waiting for server connection "
+                    + "and world synchronization."
+                )
                 return
 
             await get_tree().process_frame
