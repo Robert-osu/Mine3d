@@ -67,6 +67,11 @@ var section_deltas: Dictionary = {}
 var terrain_material: StandardMaterial3D
 var last_center_chunk := Vector3i(-999999, -999999, -999999)
 
+# ID источника -> { center: Vector3i, above: Array[Vector3i] }.
+var streaming_source_cache: Dictionary = {}
+var streaming_centers: Array[Vector3i] = []
+var streaming_required_chunks: Dictionary = {}
+
 var chunk_queue: Array[Vector3i] = []
 var active_chunk_requests: Dictionary = {}
 var completed_chunk_data: Dictionary = {}
@@ -1238,96 +1243,133 @@ func has_collision_at(world_position: Vector3) -> bool:
 
 
 func update_streaming(world_position: Vector3) -> void:
-    # Переводим позицию игрока в локальные координаты планеты.
-    var local_position := to_local(world_position)
-    var planet_center := get_planet_center()
+    # Совместимость со старым вызовом для одного локального игрока.
+    update_streaming_sources({"local": world_position})
 
-    # Направление от центра планеты к игроку.
-    var radial_direction := local_position - planet_center
 
-    if radial_direction.length_squared() < 0.0001:
-        return
+func update_streaming_sources(sources: Dictionary) -> void:
+    # Сначала обновляем компактное описание области каждого источника.
+    # ID обязателен: он позволяет обнаруживать добавление и удаление игроков.
+    var next_source_cache: Dictionary = {}
+    var next_centers: Array[Vector3i] = []
 
-    radial_direction = radial_direction.normalized()
-
-    # Проецируем игрока на поверхность планеты.
-    var surface_position := planet_center + radial_direction * RADIUS
-
-    # Определяем центральный чанк поверхности.
-    var center_chunk := Vector3i(
-        floori(local_position.x / CHUNK_SIZE),
-        floori(local_position.y / CHUNK_SIZE),
-        floori(local_position.z / CHUNK_SIZE)
-    )
-
-    # Обновляем область только при переходе в другой чанк.
-    if center_chunk == last_center_chunk:
-        return
-
-    last_center_chunk = center_chunk
-
-    var retained_chunks: Dictionary = {}
-
-    # -------------------------------------------------
-    # 1. Загружаем чанки поверхности вокруг игрока.
-    # -------------------------------------------------
-
-    for z in range(-settings.load_radius, settings.load_radius + 1):
-        for y in range(-settings.load_radius, settings.load_radius + 1):
-            for x in range(-settings.load_radius, settings.load_radius + 1):
-                var key := center_chunk + Vector3i(x, y, z)
-
-                if not is_valid_chunk(key):
-                    continue
-
-                if not chunk_intersects_planet(key):
-                    continue
-
-                retained_chunks[key] = true
-
-                if not chunks.has(key):
-                    create_chunk(key)
-
-    # -------------------------------------------------
-    # 2. Загружаем дополнительные чанки над поверхностью.
-    # -------------------------------------------------
-
-    for i in range(1, settings.air_chunks_above + 1):
-        var above_chunk := center_chunk + Vector3i(
-            roundi(radial_direction.x * i),
-            roundi(radial_direction.y * i),
-            roundi(radial_direction.z * i)
-        )
-
-        if not is_valid_chunk(above_chunk):
+    for source_id in sources:
+        var world_position: Variant = sources[source_id]
+        if typeof(world_position) != TYPE_VECTOR3:
+            push_warning("Ignoring invalid streaming source: %s" % str(source_id))
             continue
 
-        retained_chunks[above_chunk] = true
+        var local_position: Vector3 = to_local(world_position)
+        var radial_direction: Vector3 = local_position - get_planet_center()
 
-        if not chunks.has(above_chunk):
-            create_chunk(above_chunk)
+        if radial_direction.length_squared() < 0.0001:
+            continue
 
-    # -------------------------------------------------
-    # 3. Сохраняем уже загруженные чанки в радиусе выгрузки.
-    # -------------------------------------------------
+        radial_direction = radial_direction.normalized()
 
-    for z in range(-settings.unload_radius, settings.unload_radius + 1):
-        for y in range(-settings.unload_radius, settings.unload_radius + 1):
-            for x in range(-settings.unload_radius, settings.unload_radius + 1):
-                var key := center_chunk + Vector3i(x, y, z)
+        var center_chunk := Vector3i(
+            floori(local_position.x / CHUNK_SIZE),
+            floori(local_position.y / CHUNK_SIZE),
+            floori(local_position.z / CHUNK_SIZE)
+        )
 
-                if chunks.has(key):
-                    retained_chunks[key] = true
+        var above_chunks: Array[Vector3i] = []
+        for i in range(1, settings.air_chunks_above + 1):
+            var above_chunk := center_chunk + Vector3i(
+                roundi(radial_direction.x * i),
+                roundi(radial_direction.y * i),
+                roundi(radial_direction.z * i)
+            )
 
-    # -------------------------------------------------
-    # 4. Выгружаем чанки, которые больше не нужны.
-    # -------------------------------------------------
+            if is_valid_chunk(above_chunk):
+                above_chunks.append(above_chunk)
 
+        next_source_cache[source_id] = {
+            "center": center_chunk,
+            "above": above_chunks
+        }
+        next_centers.append(center_chunk)
+
+    # Перестраиваем области только при добавлении/удалении источника
+    # или изменении его центрального/воздушных чанков.
+    var sources_changed: bool = (
+        next_source_cache.size() != streaming_source_cache.size()
+    )
+
+    if not sources_changed:
+        for source_id in next_source_cache:
+            var next_data: Dictionary = next_source_cache[source_id]
+            var previous_data: Dictionary = streaming_source_cache[source_id]
+
+            if (
+                next_data["center"] != previous_data["center"]
+                or next_data["above"] != previous_data["above"]
+            ):
+                sources_changed = true
+                break
+
+    streaming_centers = next_centers
+
+    # Сохраняем старое поле для отладочной статистики и прежнего
+    # приоритета очереди. Многоточечный приоритет будет отдельным шагом.
+    if streaming_centers.is_empty():
+        last_center_chunk = Vector3i(-999999, -999999, -999999)
+    else:
+        last_center_chunk = streaming_centers[0]
+
+    if sources_changed:
+        streaming_source_cache = next_source_cache
+        streaming_required_chunks.clear()
+
+        # Объединяем загрузочные области всех источников.
+        for source_data_variant in streaming_source_cache.values():
+            var source_data: Dictionary = source_data_variant
+            var center_chunk: Vector3i = source_data["center"]
+
+            for z in range(-settings.load_radius, settings.load_radius + 1):
+                for y in range(-settings.load_radius, settings.load_radius + 1):
+                    for x in range(-settings.load_radius, settings.load_radius + 1):
+                        var key := center_chunk + Vector3i(x, y, z)
+
+                        if not is_valid_chunk(key):
+                            continue
+
+                        if not chunk_intersects_planet(key):
+                            continue
+
+                        streaming_required_chunks[key] = true
+
+            for above_chunk: Vector3i in source_data["above"]:
+                streaming_required_chunks[above_chunk] = true
+
+        # Создаём каждый необходимый чанк только один раз,
+        # даже если области нескольких игроков пересекаются.
+        for key_variant in streaming_required_chunks:
+            var key: Vector3i = key_variant
+            if not chunks.has(key):
+                create_chunk(key)
+
+    # Сохраняем уже загруженные чанки в unload_radius любого источника.
+    # Проверка выполняется и без перестройки кэша: другой источник мог
+    # недавно загрузить чанк, который попадает в радиус удержания.
+    var retained_chunks: Dictionary = streaming_required_chunks.duplicate()
     var loaded_keys: Array = chunks.keys()
 
     for key_variant in loaded_keys:
         var key: Vector3i = key_variant
 
+        for center_chunk in streaming_centers:
+            if (
+                absi(key.x - center_chunk.x) <= settings.unload_radius
+                and absi(key.y - center_chunk.y) <= settings.unload_radius
+                and absi(key.z - center_chunk.z) <= settings.unload_radius
+            ):
+                retained_chunks[key] = true
+                break
+
+    # Выгружаем только те чанки, которые больше не нужны ни одному источнику.
+    for key_variant in loaded_keys:
+        var key: Vector3i = key_variant
         if not retained_chunks.has(key):
             unload_chunk(key)
 
@@ -1797,6 +1839,9 @@ func configure_world(
         -999999,
         -999999
     )
+    streaming_source_cache.clear()
+    streaming_centers.clear()
+    streaming_required_chunks.clear()
 
     return true
 
