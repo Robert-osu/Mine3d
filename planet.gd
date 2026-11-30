@@ -1259,7 +1259,8 @@ func update_streaming_sources(sources: Dictionary) -> void:
             push_warning("Ignoring invalid streaming source: %s" % str(source_id))
             continue
 
-        var local_position: Vector3 = to_local(world_position)
+        var source_position: Vector3 = world_position
+        var local_position: Vector3 = to_local(source_position)
         var radial_direction: Vector3 = local_position - get_planet_center()
 
         if radial_direction.length_squared() < 0.0001:
