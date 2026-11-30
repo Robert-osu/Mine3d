@@ -498,7 +498,6 @@ func apply_completed_section_data() -> void:
         var current_version: int = int(
             section_versions.get(section_id, -1)
         )
-
         # Пока поток работал, блоки могли измениться.
         if int(result["version"]) != current_version:
             continue
@@ -584,7 +583,39 @@ func collect_finished_worker_tasks() -> void:
             finished_ids.append(task_id)
 
     for task_id in finished_ids:
+        var task_data: Dictionary = worker_task_ids[task_id]
         worker_task_ids.erase(task_id)
+
+        var key: Vector3i = task_data["key"]
+        var request_id: int = int(task_data["request_id"])
+
+        # Завершённая задача должна была опубликовать результат.
+        # Проверяем это под тем же Mutex, который использует worker.
+        completed_mutex.lock()
+        var has_result: bool = completed_chunk_data.has(request_id)
+        completed_mutex.unlock()
+
+        if has_result:
+            continue
+
+        # Не затрагиваем более новый запрос или уже выгруженный чанк.
+        if active_chunk_requests.get(key, -1) != request_id:
+            continue
+
+        active_chunk_requests.erase(key)
+
+        if not chunks.has(key):
+            continue
+
+        var chunk_data: Dictionary = chunks[key]
+        if int(chunk_data.get("request_id", -1)) != request_id:
+            continue
+
+        push_warning(
+            "Chunk worker finished without a result. Re-queueing chunk: %s"
+            % str(key)
+        )
+        enqueue_chunk(key)
 
 
 # -----------------------------------------------------------------------------
@@ -623,7 +654,10 @@ func start_chunk_jobs() -> void:
             false,
             "Scan visible voxel blocks"
         )
-        worker_task_ids[task_id] = true
+        worker_task_ids[task_id] = {
+            "key": key,
+            "request_id": request_id
+        }
         started += 1
 
 
@@ -998,7 +1032,6 @@ func _finish_section_geometry(
 
     var collision_shape := ConcavePolygonShape3D.new()
     collision_shape.set_faces(vertices)
-
     var body := StaticBody3D.new()
     body.name = "SectionCollision"
     body.collision_layer = 1
@@ -1497,8 +1530,7 @@ func pop_nearest_queued_chunk() -> Vector3i:
     if chunk_queue.is_empty():
         return Vector3i(-1, -1, -1)
 
-    var best_index: int = 0
-    var best_distance: int = chunk_priority_distance(chunk_queue[0])
+    var best_index: int = 0    var best_distance: int = chunk_priority_distance(chunk_queue[0])
 
     for i in range(1, chunk_queue.size()):
         var candidate_distance: int = chunk_priority_distance(chunk_queue[i])
@@ -1873,5 +1905,4 @@ func configure_world(
     chunk_priority_cache.clear()
 
     return true
-
 
