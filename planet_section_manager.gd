@@ -66,8 +66,6 @@ func queue_section_rebuild(
     if not planet.chunks.has(chunk_key):
         return
 
-    var chunk_data: Dictionary = planet.chunks[chunk_key]
-
     var section_id := make_section_id(
         chunk_key,
         section_key
