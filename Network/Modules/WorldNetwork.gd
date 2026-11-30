@@ -157,7 +157,7 @@ func request_world_sync(sync_id: int) -> void:
 		return
 
 	# Снимок фиксируется один раз. Последующая добыча попадёт в отдельную очередь.
-	var snapshot: Dictionary = current_planet.section_deltas.duplicate(true)
+	var snapshot: Dictionary = current_planet.get_section_deltas_snapshot()
 	var section_keys: Array = snapshot.keys()
 	section_keys.sort_custom(Callable(self, "_sort_section_keys"))
 
@@ -233,7 +233,9 @@ func world_sync_batch(
 	for section_key_variant in deltas:
 		var section_key: Vector3i = section_key_variant
 		var delta: PackedByteArray = deltas[section_key_variant]
-		current_planet.section_deltas[section_key] = delta.duplicate()
+		if not current_planet.apply_section_delta(section_key, delta):
+			push_error("Failed to apply world sync section delta!")
+			return
 
 	client_received_batches += 1
 
