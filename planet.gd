@@ -638,18 +638,18 @@ func _build_visible_cells(
                 # Проверяем разрушение блока.
                 if has_deltas:
                     var section_id := Vector3i(
-                        floori(float(gx) / SECTION_SIZE),
-                        floori(float(gy) / SECTION_SIZE),
-                        floori(float(gz) / SECTION_SIZE)
+                        gx >> 3,
+                        gy >> 3,
+                        gz >> 3
                     )
 
                     if delta_snapshot.has(section_id):
                         var delta: PackedByteArray = delta_snapshot[section_id]
 
-                        var local_index := (
-                            posmod(gz, SECTION_SIZE) * SECTION_SIZE * SECTION_SIZE
-                            + posmod(gy, SECTION_SIZE) * SECTION_SIZE
-                            + posmod(gx, SECTION_SIZE)
+                        var local_index: int = (
+                            ((gz & 7) << 6)
+                            | ((gy & 7) << 3)
+                            | (gx & 7)
                         )
 
                         if delta[local_index] != 0:
