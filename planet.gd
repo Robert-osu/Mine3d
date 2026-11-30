@@ -454,7 +454,13 @@ func start_section_jobs() -> void:
             "Build voxel section"
         )
 
-        section_worker_task_ids[task_id] = request_id
+        section_worker_task_ids[task_id] = {
+            "section_id": section_id,
+            "chunk_key": chunk_key,
+            "section_key": section_key,
+            "request_id": request_id,
+            "version": version
+        }
 
         started += 1
 
@@ -470,7 +476,54 @@ func collect_finished_section_tasks() -> void:
             finished_ids.append(task_id)
 
     for task_id in finished_ids:
+        var task_data: Dictionary = section_worker_task_ids[task_id]
         section_worker_task_ids.erase(task_id)
+
+        var section_id: Vector3i = task_data["section_id"]
+        var chunk_key: Vector3i = task_data["chunk_key"]
+        var section_key: Vector3i = task_data["section_key"]
+        var request_id: int = int(task_data["request_id"])
+        var task_version: int = int(task_data["version"])
+
+        # Worker обязан опубликовать результат перед завершением.
+        section_mutex.lock()
+        var has_result: bool = completed_section_data.has(request_id)
+        section_mutex.unlock()
+
+        if has_result:
+            continue
+
+        # Освобождаем только тот запрос, который завершился.
+        if active_section_requests.get(section_id, -1) != request_id:
+            continue
+
+        active_section_requests.erase(section_id)
+
+        # После выгрузки версия секции увеличивается.
+        # Не возвращаем в очередь устаревшую работу.
+        if not chunks.has(chunk_key):
+            continue
+
+        var current_version: int = int(
+            section_versions.get(section_id, -1)
+        )
+        if current_version != task_version:
+            continue
+
+        var chunk_data: Dictionary = chunks[chunk_key]
+        if not bool(chunk_data.get("generated", false)):
+            continue
+
+        push_warning(
+            "Section worker finished without a result. Re-queueing section: %s"
+            % str(section_id)
+        )
+
+        # Не увеличиваем версию: это повтор той же самой работы,
+        # а не новое изменение блоков.
+        if not queued_sections.has(section_id):
+            queued_sections[section_id] = true
+            section_queue.append(section_id)
 
 func apply_completed_section_data() -> void:
     section_mutex.lock()
