@@ -212,20 +212,8 @@ func unload_chunk(key: Vector3i) -> void:
     var root: Node3D = chunk_data["root"]
     root.queue_free()
 
-    # Удаляем ожидающие секции этого чанка.
-    for z in range(planet.SECTIONS_PER_CHUNK):
-        for y in range(planet.SECTIONS_PER_CHUNK):
-            for x in range(planet.SECTIONS_PER_CHUNK):
-                var section_key := Vector3i(x, y, z)
-                var section_id: Vector3i = planet.make_section_id(key, section_key)
-
-                planet.section_queue.erase(section_id)
-                planet.queued_sections.erase(section_id)
-
-                # Инвалидируем старую версию.
-                planet.section_versions[section_id] = (
-                    int(planet.section_versions.get(section_id, 0)) + 1
-                )
+    # Очистка очереди и инвалидация фоновых запросов принадлежат менеджеру секций.
+    planet.section_manager.invalidate_chunk(key)
 
     planet.chunks.erase(key)
     planet.chunk_queue.erase(key)
