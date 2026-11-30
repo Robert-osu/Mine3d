@@ -62,7 +62,7 @@ var chunks: Dictionary = {}
 # Глобальное хранилище изменений.
 # Ключ — глобальная координата секции.
 # Значение — PackedByteArray из 512 элементов.
-var section_deltas: Dictionary = {}
+var block_store: PlanetBlockStore = PlanetBlockStore.new()
 
 var terrain_material: StandardMaterial3D
 var last_center_chunk := Vector3i(-999999, -999999, -999999)
@@ -1149,22 +1149,8 @@ func is_solid(x: int, y: int, z: int) -> bool:
     # Проверку изменений мира выполняем только для блоков внутри сферы.
     # Сдвиги и маски эквивалентны делению и posmod для координат >= 0,
     # но не создают промежуточные Vector3i и не вызывают отдельные функции.
-    if not section_deltas.is_empty():
-        var section_key := Vector3i(x >> 3, y >> 3, z >> 3)
-        var delta: PackedByteArray = section_deltas.get(
-            section_key,
-            PackedByteArray()
-        )
-
-        if not delta.is_empty():
-            var local_index: int = (
-                ((z & 7) << 6)
-                | ((y & 7) << 3)
-                | (x & 7)
-            )
-
-            if delta[local_index] != 0:
-                return false
+    if block_store.is_destroyed_at(x, y, z):
+        return false
 
     return true
 
@@ -1663,95 +1649,37 @@ func rebuild_section_geometry(
 
 
 func get_global_section_key(cell: Vector3i) -> Vector3i:
-    return Vector3i(
-        floori(float(cell.x) / SECTION_SIZE),
-        floori(float(cell.y) / SECTION_SIZE),
-        floori(float(cell.z) / SECTION_SIZE)
-    )
+    return block_store.get_global_section_key(cell)
 
 
 func get_local_section_index(cell: Vector3i) -> int:
-    var local := Vector3i(
-        posmod(cell.x, SECTION_SIZE),
-        posmod(cell.y, SECTION_SIZE),
-        posmod(cell.z, SECTION_SIZE)
-    )
-
-    return (
-        local.z * SECTION_SIZE * SECTION_SIZE
-        + local.y * SECTION_SIZE
-        + local.x
-    )
+    return block_store.get_local_section_index(cell)
 
 
 func get_section_deltas_snapshot() -> Dictionary:
-    # WorldNetwork получает независимый снимок, не внутренний словарь Planet.
-    return section_deltas.duplicate(true)
+    return block_store.get_snapshot()
 
 
 func apply_section_delta(
     section_key: Vector3i,
     delta: PackedByteArray
 ) -> bool:
-    if delta.size() != SECTION_SIZE * SECTION_SIZE * SECTION_SIZE:
-        return false
-
-    section_deltas[section_key] = delta.duplicate()
-    return true
+    return block_store.apply_section_delta(section_key, delta)
 
 
 func is_block_destroyed(cell: Vector3i) -> bool:
-    # На нетронутой планете сразу выходим.
-    if section_deltas.is_empty():
-        return false
+    return block_store.is_destroyed(cell)
 
-    var section_id := get_global_section_key(cell)
-
-    if not section_deltas.has(section_id):
-        return false
-
-    var delta: PackedByteArray = section_deltas[section_id]
-    var index := get_local_section_index(cell)
-
-    return delta[index] != 0
 
 func set_block_destroyed(cell: Vector3i) -> void:
-    var section_id := get_global_section_key(cell)
-
-    var delta: PackedByteArray = section_deltas.get(
-        section_id,
-        PackedByteArray()
-    )
-
-    if delta.is_empty():
-        delta.resize(SECTION_SIZE * SECTION_SIZE * SECTION_SIZE)
-
-    var index := get_local_section_index(cell)
-    delta[index] = 1
-
-    section_deltas[section_id] = delta
+    block_store.set_destroyed(cell)
 
 
 func restore_block(cell: Vector3i) -> bool:
     # Используется для отмены клиентского предсказания,
     # если сервер отклонил добычу или выбрал другую ячейку.
-    if not is_block_destroyed(cell):
+    if not block_store.restore_destroyed(cell):
         return false
-
-    var section_id := get_global_section_key(cell)
-    var delta: PackedByteArray = section_deltas[section_id]
-    delta[get_local_section_index(cell)] = 0
-
-    var has_destroyed_blocks := false
-    for value in delta:
-        if value != 0:
-            has_destroyed_blocks = true
-            break
-
-    if has_destroyed_blocks:
-        section_deltas[section_id] = delta
-    else:
-        section_deltas.erase(section_id)
 
     # Перестраиваем секцию блока и секции соседей:
     # это также удалит временные открытые грани, созданные при prediction.
@@ -1784,26 +1712,14 @@ func restore_block(cell: Vector3i) -> bool:
 
     return true
 
+
 func create_chunk_delta_snapshot(
     chunk_key: Vector3i
 ) -> Dictionary:
-
-    var result: Dictionary = {}
-
-    var base := chunk_key * SECTIONS_PER_CHUNK
-
-    # Четыре секции чанка плюс соседние секции
-    # для проверки граничных блоков.
-    for z in range(base.z - 1, base.z + SECTIONS_PER_CHUNK + 1):
-        for y in range(base.y - 1, base.y + SECTIONS_PER_CHUNK + 1):
-            for x in range(base.x - 1, base.x + SECTIONS_PER_CHUNK + 1):
-
-                var section_id := Vector3i(x, y, z)
-
-                if section_deltas.has(section_id):
-                    result[section_id] = section_deltas[section_id]
-
-    return result
+    return block_store.create_chunk_snapshot(
+        chunk_key,
+        SECTIONS_PER_CHUNK
+    )
 
 
 # ============================================================
@@ -1955,7 +1871,7 @@ func configure_world(
 
     # Новый серверный снимок полностью заменяет старые изменения мира.
     # configure_world вызывается до генерации чанков на клиенте.
-    section_deltas.clear()
+    block_store.clear()
 
     # Настраиваем только этот экземпляр планеты.
     # Общий GameSettings ресурс не изменяется.
