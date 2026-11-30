@@ -705,6 +705,7 @@ func _build_visible_cells(
                         "vertices": PackedVector3Array(),
                         "normals": PackedVector3Array()
                     }
+                    section_build_data[section_key] = section_data
 
                 var vertices: PackedVector3Array = section_data["vertices"]
                 var normals: PackedVector3Array = section_data["normals"]
@@ -742,8 +743,6 @@ func _build_visible_cells(
 
                 section_data["vertices"] = vertices
                 section_data["normals"] = normals
-
-                section_build_data[section_key] = section_data
 
     # 3. Передаём готовые данные главному потоку.
     completed_mutex.lock()
