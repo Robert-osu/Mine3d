@@ -1460,10 +1460,23 @@ func unload_chunk(key: Vector3i) -> void:
 
 
 func chunk_priority_distance(key: Vector3i) -> int:
-    var dx: int = key.x - last_center_chunk.x
-    var dy: int = key.y - last_center_chunk.y
-    var dz: int = key.z - last_center_chunk.z
-    return dx * dx + dy * dy + dz * dz
+    # Приоритет определяется ближайшим источником загрузки:
+    # игроком или ботом. Это работает и для пересекающихся областей.
+    if streaming_centers.is_empty():
+        return 2147483647
+
+    var best_distance: int = 2147483647
+
+    for center_chunk in streaming_centers:
+        var dx: int = key.x - center_chunk.x
+        var dy: int = key.y - center_chunk.y
+        var dz: int = key.z - center_chunk.z
+        var distance: int = dx * dx + dy * dy + dz * dz
+
+        if distance < best_distance:
+            best_distance = distance
+
+    return best_distance
 
 
 func _sort_chunk_keys_near_player(a: Vector3i, b: Vector3i) -> bool:
