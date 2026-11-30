@@ -3,6 +3,7 @@ extends Node
 
 const BOT_MANAGER_SCRIPT = preload("res://Network/Modules/BotManager.gd")
 const MOVEMENT_SIMULATOR_SCRIPT = preload("res://Network/Modules/MovementSimulator.gd")
+const REPLICATION_NETWORK_SCRIPT = preload("res://Network/Modules/ReplicationNetwork.gd")
 
 # ============================================================
 # NETWORK
