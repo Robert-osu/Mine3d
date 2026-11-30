@@ -369,3 +369,12 @@ func get_waiting_result_count() -> int:
     var count: int = completed_section_data.size()
     section_mutex.unlock()
     return count
+
+func get_debug_stats() -> Dictionary:
+    return {
+        "queue": section_queue.size(),
+        "queued": queued_sections.size(),
+        "worker_tasks": section_worker_task_ids.size(),
+        "active_requests": active_section_requests.size(),
+        "waiting_results": get_waiting_result_count()
+    }
