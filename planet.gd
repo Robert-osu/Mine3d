@@ -90,6 +90,7 @@ var next_request_id: int = 0
 
 const SECTION_SNAPSHOT_SIZE: int = SECTION_SIZE + 2
 const SECTION_MESHER = preload("res://planet_section_mesher.gd")
+const SECTION_GEOMETRY = preload("res://planet_section_geometry.gd")
 
 var section_queue: Array[Vector3i] = []
 var queued_sections: Dictionary = {}
@@ -985,82 +986,30 @@ func _finish_section_geometry(
         return
 
     var chunk_data: Dictionary = chunks[chunk_key]
-    var root: Node3D = chunk_data["root"]
+    var chunk_root: Node3D = chunk_data["root"]
 
     # Пустая секция не нуждается в меше.
     if vertices.is_empty():
         _clear_section_geometry(chunk_key, section_key)
         return
 
-    # Создаём корневой узел секции.
-    var section_root := Node3D.new()
-    section_root.name = "Section_%d_%d_%d" % [
-        section_key.x,
-        section_key.y,
-        section_key.z
-    ]
-
-    section_root.position = Vector3(
-        section_key * SECTION_SIZE
+    # Создание узлов вынесено в отдельный класс.
+    # Вызов остаётся в главном потоке.
+    var new_section: Dictionary = SECTION_GEOMETRY.create(
+        chunk_root,
+        section_key,
+        SECTION_SIZE,
+        vertices,
+        normals,
+        terrain_material
     )
-
-    root.add_child(section_root)
-
-    # ----------------------------------
-    # VISUAL MESH
-    # ----------------------------------
-
-    var mesh := ArrayMesh.new()
-
-    var arrays: Array = []
-    arrays.resize(Mesh.ARRAY_MAX)
-
-    arrays[Mesh.ARRAY_VERTEX] = vertices
-    arrays[Mesh.ARRAY_NORMAL] = normals
-
-    mesh.add_surface_from_arrays(
-        Mesh.PRIMITIVE_TRIANGLES,
-        arrays
-    )
-
-    mesh.surface_set_material(0, terrain_material)
-
-    var mesh_instance := MeshInstance3D.new()
-    mesh_instance.name = "SectionMesh"
-    mesh_instance.mesh = mesh
-
-    section_root.add_child(mesh_instance)
-
-    # ----------------------------------
-    # PHYSICS COLLISION
-    # ----------------------------------
-
-    var collision_shape := ConcavePolygonShape3D.new()
-    collision_shape.set_faces(vertices)
-    var body := StaticBody3D.new()
-    body.name = "SectionCollision"
-    body.collision_layer = 1
-    body.collision_mask = 1
-
-    var shape_node := CollisionShape3D.new()
-    shape_node.shape = collision_shape
-
-    body.add_child(shape_node)
-    section_root.add_child(body)
-
-    # Сохраняем секцию.
-    var sections: Dictionary = chunk_data["sections"]
 
     # Сохраняем старую секцию до установки новой.
+    var sections: Dictionary = chunk_data["sections"]
     var old_section: Dictionary = sections.get(section_key, {})
 
     # Устанавливаем новую геометрию.
-    sections[section_key] = {
-        "root": section_root,
-        "mesh_instance": mesh_instance,
-        "physics_body": body
-    }
-
+    sections[section_key] = new_section
     chunk_data["sections"] = sections
 
     # Только теперь удаляем старую геометрию.
