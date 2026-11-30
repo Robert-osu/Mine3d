@@ -53,11 +53,10 @@ func is_destroyed_at(x: int, y: int, z: int) -> bool:
 
     # Быстрый вариант для координат, уже проверенных на неотрицательность.
     var section_key := Vector3i(x >> 3, y >> 3, z >> 3)
-    var delta: PackedByteArray = section_deltas.get(
-        section_key,
-        PackedByteArray()
-    )
+    if not section_deltas.has(section_key):
+        return false
 
+    var delta: PackedByteArray = section_deltas[section_key]
     if delta.is_empty():
         return false
 
