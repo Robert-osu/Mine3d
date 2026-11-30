@@ -92,3 +92,10 @@ class_name GameSettings
 @export var max_remote_snapshots: int = 8
 @export_range(0.0, 100000.0, 10.0) var remote_player_visibility_distance: float = 256.0
 
+# ============================================================
+# LOGGING
+# ============================================================
+
+@export_group("Logging")
+@export var enable_logs: bool = true
+
