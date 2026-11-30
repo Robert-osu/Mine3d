@@ -83,31 +83,15 @@ var next_request_id: int = 0
 # ASYNC SECTION BUILDER
 # -----------------------------------------------------------------------------
 
-const SECTION_SNAPSHOT_SIZE: int = SECTION_SIZE + 2
 const SECTION_MESHER = preload("res://planet_section_mesher.gd")
 const SECTION_GEOMETRY = preload("res://planet_section_geometry.gd")
 const COORDINATES = preload("res://planet_coordinates.gd")
 
 const CHUNK_MANAGER_SCRIPT = preload("res://planet_chunk_manager.gd")
+const SECTION_MANAGER_SCRIPT = preload("res://planet_section_manager.gd")
 var chunk_manager
+var section_manager
 
-var section_queue: Array[Vector3i] = []
-var queued_sections: Dictionary = {}
-
-# section_id -> request_id
-var active_section_requests: Dictionary = {}
-
-# section_id -> version
-var section_versions: Dictionary = {}
-
-# task_id -> request_id
-var section_worker_task_ids: Dictionary = {}
-
-# request_id -> result
-var completed_section_data: Dictionary = {}
-
-var section_mutex: Mutex
-var next_section_request_id: int = 0
 
 # Временные грани, появившиеся после разрушения блоков.
 # chunk_key -> section_key -> данные временной геометрии.
@@ -159,7 +143,7 @@ func _ready() -> void:
     # Создаём объекты, которым нужна ссылка на готовый узел Planet,
     # после завершения инициализации его полей.
     chunk_manager = CHUNK_MANAGER_SCRIPT.new(self)
-    section_mutex = Mutex.new()
+    section_manager = SECTION_MANAGER_SCRIPT.new(self)
 
     add_to_group("planet")
 
@@ -174,339 +158,34 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
     collect_finished_worker_tasks()
-    collect_finished_section_tasks()
+    section_manager.collect_finished_section_tasks()
 
     start_chunk_jobs()
-    start_section_jobs()
+    section_manager.start_section_jobs()
 
     apply_completed_chunk_data()
-    apply_completed_section_data()
+    section_manager.apply_completed_section_data()
 
     _process_pending_initial_sections()
 
-
-func _build_section_mesh_job(
-    section_id: Vector3i,
-    chunk_key: Vector3i,
-    section_key: Vector3i,
-    request_id: int,
-    version: int,
-    snapshot: PackedByteArray
-) -> void:
-
-    var geometry: Dictionary = SECTION_MESHER.build(
-        snapshot,
-        SECTION_SIZE,
-        DIRECTIONS,
-        FACE_VERTICES,
-        FACE_NORMALS
-    )
-
-    # Передаём результат главному потоку.
-    section_mutex.lock()
-
-    completed_section_data[request_id] = {
-        "section_id": section_id,
-        "chunk_key": chunk_key,
-        "section_key": section_key,
-        "request_id": request_id,
-        "version": version,
-        "vertices": geometry["vertices"],
-        "normals": geometry["normals"]
-    }
-
-    section_mutex.unlock()
 
 func make_section_id(
     chunk_key: Vector3i,
     section_key: Vector3i
 ) -> Vector3i:
-    return chunk_key * SECTIONS_PER_CHUNK + section_key
+    return section_manager.make_section_id(chunk_key, section_key)
 
 func queue_section_rebuild(
     chunk_key: Vector3i,
     section_key: Vector3i
 ) -> void:
-
-    if not chunks.has(chunk_key):
-        return
-
-    var chunk_data: Dictionary = chunks[chunk_key]
-
-    var section_id := make_section_id(
-        chunk_key,
-        section_key
-    )
-
-    # Каждое изменение увеличивает версию.
-    var version: int = int(
-        section_versions.get(section_id, 0)
-    ) + 1
-
-    section_versions[section_id] = version
-
-    # Если секция уже стоит в очереди, не добавляем повторно.
-    if queued_sections.has(section_id):
-        return
-
-    queued_sections[section_id] = true
-    section_queue.append(section_id)
-
-
-func start_section_jobs() -> void:
-    var started: int = 0
-    
-    # Проверяем не больше тех секций, которые были в очереди
-    # в начале вызова. Это защищает от бесконечного перебора.
-    var sections_to_check: int = section_queue.size()
-
-    while (
-        started < settings.max_section_jobs_per_frame
-        and active_section_requests.size() < settings.max_parallel_section_jobs
-        and not section_queue.is_empty()
-        and sections_to_check > 0
-    ):
-        sections_to_check -= 1
-
-        var section_id: Vector3i = section_queue.pop_front()
-        queued_sections.erase(section_id)
-
-        var chunk_key := Vector3i(
-            floori(float(section_id.x) / SECTIONS_PER_CHUNK),
-            floori(float(section_id.y) / SECTIONS_PER_CHUNK),
-            floori(float(section_id.z) / SECTIONS_PER_CHUNK)
-        )
-
-        var section_key := Vector3i(
-            posmod(section_id.x, SECTIONS_PER_CHUNK),
-            posmod(section_id.y, SECTIONS_PER_CHUNK),
-            posmod(section_id.z, SECTIONS_PER_CHUNK)
-        )
-
-        if not chunks.has(chunk_key):
-            continue
-
-        # Если секция уже перестраивается, оставляем её в очереди,
-        # но проверяем следующие секции.
-        if active_section_requests.has(section_id):
-            if not queued_sections.has(section_id):
-                queued_sections[section_id] = true
-                section_queue.append(section_id)
-            continue
-
-        var chunk_data: Dictionary = chunks[chunk_key]
-
-        # Неготовую секцию откладываем в конец очереди.
-        if not bool(chunk_data.get("generated", false)):
-            queued_sections[section_id] = true
-            section_queue.append(section_id)
-            continue
-
-        var version: int = int(
-            section_versions.get(section_id, 0)
-        )
-
-        var snapshot := create_section_snapshot(
-            chunk_key,
-            section_key
-        )
-
-        next_section_request_id += 1
-        var request_id: int = next_section_request_id
-
-        active_section_requests[section_id] = request_id
-
-        var task_id: int = WorkerThreadPool.add_task(
-            _build_section_mesh_job.bind(
-                section_id,
-                chunk_key,
-                section_key,
-                request_id,
-                version,
-                snapshot
-            ),
-            false,
-            "Build voxel section"
-        )
-
-        section_worker_task_ids[task_id] = {
-            "section_id": section_id,
-            "chunk_key": chunk_key,
-            "section_key": section_key,
-            "request_id": request_id,
-            "version": version
-        }
-
-        started += 1
-
-
-func collect_finished_section_tasks() -> void:
-    var finished_ids: Array[int] = []
-
-    for task_id_variant in section_worker_task_ids.keys():
-        var task_id: int = int(task_id_variant)
-
-        if WorkerThreadPool.is_task_completed(task_id):
-            WorkerThreadPool.wait_for_task_completion(task_id)
-            finished_ids.append(task_id)
-
-    for task_id in finished_ids:
-        var task_data: Dictionary = section_worker_task_ids[task_id]
-        section_worker_task_ids.erase(task_id)
-
-        var section_id: Vector3i = task_data["section_id"]
-        var chunk_key: Vector3i = task_data["chunk_key"]
-        var section_key: Vector3i = task_data["section_key"]
-        var request_id: int = int(task_data["request_id"])
-        var task_version: int = int(task_data["version"])
-
-        # Worker обязан опубликовать результат перед завершением.
-        section_mutex.lock()
-        var has_result: bool = completed_section_data.has(request_id)
-        section_mutex.unlock()
-
-        if has_result:
-            continue
-
-        # Освобождаем только тот запрос, который завершился.
-        if active_section_requests.get(section_id, -1) != request_id:
-            continue
-
-        active_section_requests.erase(section_id)
-
-        # После выгрузки версия секции увеличивается.
-        # Не возвращаем в очередь устаревшую работу.
-        if not chunks.has(chunk_key):
-            continue
-
-        var current_version: int = int(
-            section_versions.get(section_id, -1)
-        )
-        if current_version != task_version:
-            continue
-
-        var chunk_data: Dictionary = chunks[chunk_key]
-        if not bool(chunk_data.get("generated", false)):
-            continue
-
-        push_warning(
-            "Section worker finished without a result. Re-queueing section: %s"
-            % str(section_id)
-        )
-
-        # Не увеличиваем версию: это повтор той же самой работы,
-        # а не новое изменение блоков.
-        if not queued_sections.has(section_id):
-            queued_sections[section_id] = true
-            section_queue.append(section_id)
-
-func apply_completed_section_data() -> void:
-    section_mutex.lock()
-
-    if completed_section_data.is_empty():
-        section_mutex.unlock()
-        return
-
-    var results: Array = completed_section_data.values()
-    completed_section_data.clear()
-
-    section_mutex.unlock()
-
-    for result: Dictionary in results:
-
-        var section_id: Vector3i = result["section_id"]
-        var request_id: int = int(result["request_id"])
-
-        # Проверяем, что это всё ещё актуальный запрос.
-        if active_section_requests.get(section_id, -1) != request_id:
-            continue
-
-        active_section_requests.erase(section_id)
-
-        var current_version: int = int(
-            section_versions.get(section_id, -1)
-        )
-        # Пока поток работал, блоки могли измениться.
-        if int(result["version"]) != current_version:
-            continue
-
-        var chunk_key: Vector3i = result["chunk_key"]
-        var section_key: Vector3i = result["section_key"]
-
-        if not chunks.has(chunk_key):
-            continue
-
-        var chunk_data: Dictionary = chunks[chunk_key]
-
-        if not bool(chunk_data.get("generated", false)):
-            continue
-
-        _clear_temporary_section_faces(
-            chunk_key,
-            section_key
-        )
-
-        _finish_section_geometry(
-            chunk_key,
-            section_key,
-            result["vertices"],
-            result["normals"]
-        )
+    section_manager.queue_section_rebuild(chunk_key, section_key)
 
 func create_section_snapshot(
     chunk_key: Vector3i,
     section_key: Vector3i
 ) -> PackedByteArray:
-
-    var snapshot := PackedByteArray()
-    snapshot.resize(
-        SECTION_SNAPSHOT_SIZE
-        * SECTION_SNAPSHOT_SIZE
-        * SECTION_SNAPSHOT_SIZE
-    )
-
-    var origin := get_section_origin(chunk_key, section_key)
-    var size: int = SIZE
-    var radius_twice: int = roundi(RADIUS * 2.0)
-    var radius_squared: int = radius_twice * radius_twice
-
-    for z in range(-1, SECTION_SIZE + 1):
-        var gz: int = origin.z + z
-        var dz: int = gz * 2 + 1 - size
-        var dz_squared: int = dz * dz
-
-        for y in range(-1, SECTION_SIZE + 1):
-            var gy: int = origin.y + y
-            var dy: int = gy * 2 + 1 - size
-            var dyz_squared: int = dy * dy + dz_squared
-
-            for x in range(-1, SECTION_SIZE + 1):
-                var gx: int = origin.x + x
-
-                var index := (
-                    (z + 1) * SECTION_SNAPSHOT_SIZE * SECTION_SNAPSHOT_SIZE
-                    + (y + 1) * SECTION_SNAPSHOT_SIZE
-                    + (x + 1)
-                )
-
-                if (
-                    gx < 0 or gx >= size
-                    or gy < 0 or gy >= size
-                    or gz < 0 or gz >= size
-                ):
-                    continue
-
-                var dx: int = gx * 2 + 1 - size
-
-                if dx * dx + dyz_squared > radius_squared:
-                    continue
-
-                if block_store.is_destroyed_at(gx, gy, gz):
-                    continue
-
-                snapshot[index] = 1
-
-    return snapshot
+    return section_manager.create_section_snapshot(chunk_key, section_key)
 
 func _exit_tree() -> void:
     # Не позволяем фоновым задачам обращаться к объекту после его удаления.
@@ -515,12 +194,8 @@ func _exit_tree() -> void:
         WorkerThreadPool.wait_for_task_completion(task_id)
     worker_task_ids.clear()
 
-    for task_id_variant in section_worker_task_ids.keys():
-        var task_id: int = int(task_id_variant)
-        WorkerThreadPool.wait_for_task_completion(task_id)
-
-    section_worker_task_ids.clear()
-
+    if is_instance_valid(section_manager):
+        section_manager.wait_for_tasks()
 
 func collect_finished_worker_tasks() -> void:
     var finished_ids: Array[int] = []
@@ -1334,9 +1009,7 @@ func get_debug_stats() -> Dictionary:
     var waiting_chunk_results := completed_chunk_data.size()
     completed_mutex.unlock()
 
-    section_mutex.lock()
-    var waiting_section_results := completed_section_data.size()
-    section_mutex.unlock()
+    var waiting_section_results: int = section_manager.get_waiting_result_count()
 
     # Производительность.
     var fps := Engine.get_frames_per_second()
@@ -1408,11 +1081,11 @@ Waiting section results: %d
 
 Temporary sections: %d
 """ % [
-        section_queue.size(),
-        queued_sections.size(),
+        section_manager.section_queue.size(),
+        section_manager.queued_sections.size(),
 
-        section_worker_task_ids.size(),
-        active_section_requests.size(),
+        section_manager.section_worker_task_ids.size(),
+        section_manager.active_section_requests.size(),
         waiting_section_results,
 
         temporary_sections
