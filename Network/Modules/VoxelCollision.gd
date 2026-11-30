@@ -12,10 +12,6 @@ class_name VoxelCollision
 const COLLISION_RADIUS: float = 0.35
 const COLLISION_HEIGHT: float = 1.4
 const MAX_MOVE_STEPS: int = 16
-const SUPPORT_SAMPLE_COUNT: int = 13
-const SUPPORT_REQUIRED_SAMPLES: int = 7
-const SUPPORT_PROBE_DEPTH: float = 0.08
-const SUPPORT_FACE_TOLERANCE: float = 0.12
 
 class CollisionResult:
     var collided: bool = false
