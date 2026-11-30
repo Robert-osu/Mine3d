@@ -69,7 +69,7 @@ func begin_action() -> bool:
 		return false
 
 	action_state = ActionState.EXECUTING
-	print("BOT ACTION | STARTED | ID: %d | CELL: %s" % [
+	GameConfig.log("BOT ACTION | STARTED | ID: %d | CELL: %s" % [
 		player.peer_id,
 		action_target_cell
 	])
@@ -95,9 +95,9 @@ func complete_action(current_planet: Planet) -> void:
 			network.world_network.queue_mined_cell(target_cell)
 
 		network.receive_block_destroyed.rpc(target_cell)
-		print("BOT MINED BLOCK | ID: %d | CELL: %s" % [player.peer_id, target_cell])
+		GameConfig.log("BOT MINED BLOCK | ID: %d | CELL: %s" % [player.peer_id, target_cell])
 	else:
-		print("BOT ACTION | FAILED | ID: %d | CELL: %s" % [
+		GameConfig.log("BOT ACTION | FAILED | ID: %d | CELL: %s" % [
 			player.peer_id,
 			target_cell
 		])
