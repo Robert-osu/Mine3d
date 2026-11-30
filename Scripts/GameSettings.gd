@@ -90,4 +90,5 @@ class_name GameSettings
 @export var correction_smoothing: float = 12.0
 @export var interpolation_delay: float = 0.1
 @export var max_remote_snapshots: int = 8
+@export_range(0.0, 100000.0, 10.0) var remote_player_visibility_distance: float = 256.0
 
