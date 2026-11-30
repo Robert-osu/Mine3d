@@ -1,0 +1,373 @@
+extends RefCounted
+
+# Управляет очередью фоновой перестройки секций и результатами WorkerThreadPool.
+# Создание Mesh/Collision и изменение SceneTree остаются в Planet на главном потоке.
+const SECTION_SNAPSHOT_SIZE: int = 10
+const SECTION_MESHER = preload("res://planet_section_mesher.gd")
+
+var planet
+
+var section_queue: Array[Vector3i] = []
+var queued_sections: Dictionary = {}
+var active_section_requests: Dictionary = {}
+var section_versions: Dictionary = {}
+var section_worker_task_ids: Dictionary = {}
+var completed_section_data: Dictionary = {}
+var section_mutex: Mutex
+var next_section_request_id: int = 0
+
+func _init(planet_node) -> void:
+    planet = planet_node
+    section_mutex = Mutex.new()
+
+func _build_section_mesh_job(
+    section_id: Vector3i,
+    chunk_key: Vector3i,
+    section_key: Vector3i,
+    request_id: int,
+    version: int,
+    snapshot: PackedByteArray
+) -> void:
+
+    var geometry: Dictionary = SECTION_MESHER.build(
+        snapshot,
+        planet.SECTION_SIZE,
+        planet.DIRECTIONS,
+        planet.FACE_VERTICES,
+        planet.FACE_NORMALS
+    )
+
+    # Передаём результат главному потоку.
+    section_mutex.lock()
+
+    completed_section_data[request_id] = {
+        "section_id": section_id,
+        "chunk_key": chunk_key,
+        "section_key": section_key,
+        "request_id": request_id,
+        "version": version,
+        "vertices": geometry["vertices"],
+        "normals": geometry["normals"]
+    }
+
+    section_mutex.unlock()
+
+func make_section_id(
+    chunk_key: Vector3i,
+    section_key: Vector3i
+) -> Vector3i:
+    return chunk_key * planet.SECTIONS_PER_CHUNK + section_key
+
+func queue_section_rebuild(
+    chunk_key: Vector3i,
+    section_key: Vector3i
+) -> void:
+
+    if not planet.chunks.has(chunk_key):
+        return
+
+    var chunk_data: Dictionary = planet.chunks[chunk_key]
+
+    var section_id := make_section_id(
+        chunk_key,
+        section_key
+    )
+
+    # Каждое изменение увеличивает версию.
+    var version: int = int(
+        section_versions.get(section_id, 0)
+    ) + 1
+
+    section_versions[section_id] = version
+
+    # Если секция уже стоит в очереди, не добавляем повторно.
+    if queued_sections.has(section_id):
+        return
+
+    queued_sections[section_id] = true
+    section_queue.append(section_id)
+
+func start_section_jobs() -> void:
+    var started: int = 0
+    
+    # Проверяем не больше тех секций, которые были в очереди
+    # в начале вызова. Это защищает от бесконечного перебора.
+    var sections_to_check: int = section_queue.size()
+
+    while (
+        started < planet.settings.max_section_jobs_per_frame
+        and active_section_requests.size() < planet.settings.max_parallel_section_jobs
+        and not section_queue.is_empty()
+        and sections_to_check > 0
+    ):
+        sections_to_check -= 1
+
+        var section_id: Vector3i = section_queue.pop_front()
+        queued_sections.erase(section_id)
+
+        var chunk_key := Vector3i(
+            floori(float(section_id.x) / planet.SECTIONS_PER_CHUNK),
+            floori(float(section_id.y) / planet.SECTIONS_PER_CHUNK),
+            floori(float(section_id.z) / planet.SECTIONS_PER_CHUNK)
+        )
+
+        var section_key := Vector3i(
+            posmod(section_id.x, planet.SECTIONS_PER_CHUNK),
+            posmod(section_id.y, planet.SECTIONS_PER_CHUNK),
+            posmod(section_id.z, planet.SECTIONS_PER_CHUNK)
+        )
+
+        if not planet.chunks.has(chunk_key):
+            continue
+
+        # Если секция уже перестраивается, оставляем её в очереди,
+        # но проверяем следующие секции.
+        if active_section_requests.has(section_id):
+            if not queued_sections.has(section_id):
+                queued_sections[section_id] = true
+                section_queue.append(section_id)
+            continue
+
+        var chunk_data: Dictionary = planet.chunks[chunk_key]
+
+        # Неготовую секцию откладываем в конец очереди.
+        if not bool(chunk_data.get("generated", false)):
+            queued_sections[section_id] = true
+            section_queue.append(section_id)
+            continue
+
+        var version: int = int(
+            section_versions.get(section_id, 0)
+        )
+
+        var snapshot := create_section_snapshot(
+            chunk_key,
+            section_key
+        )
+
+        next_section_request_id += 1
+        var request_id: int = next_section_request_id
+
+        active_section_requests[section_id] = request_id
+
+        var task_id: int = WorkerThreadPool.add_task(
+            _build_section_mesh_job.bind(
+                section_id,
+                chunk_key,
+                section_key,
+                request_id,
+                version,
+                snapshot
+            ),
+            false,
+            "Build voxel section"
+        )
+
+        section_worker_task_ids[task_id] = {
+            "section_id": section_id,
+            "chunk_key": chunk_key,
+            "section_key": section_key,
+            "request_id": request_id,
+            "version": version
+        }
+
+        started += 1
+
+func collect_finished_section_tasks() -> void:
+    var finished_ids: Array[int] = []
+
+    for task_id_variant in section_worker_task_ids.keys():
+        var task_id: int = int(task_id_variant)
+
+        if WorkerThreadPool.is_task_completed(task_id):
+            WorkerThreadPool.wait_for_task_completion(task_id)
+            finished_ids.append(task_id)
+
+    for task_id in finished_ids:
+        var task_data: Dictionary = section_worker_task_ids[task_id]
+        section_worker_task_ids.erase(task_id)
+
+        var section_id: Vector3i = task_data["section_id"]
+        var chunk_key: Vector3i = task_data["chunk_key"]
+        var section_key: Vector3i = task_data["section_key"]
+        var request_id: int = int(task_data["request_id"])
+        var task_version: int = int(task_data["version"])
+
+        # Worker обязан опубликовать результат перед завершением.
+        section_mutex.lock()
+        var has_result: bool = completed_section_data.has(request_id)
+        section_mutex.unlock()
+
+        if has_result:
+            continue
+
+        # Освобождаем только тот запрос, который завершился.
+        if active_section_requests.get(section_id, -1) != request_id:
+            continue
+
+        active_section_requests.erase(section_id)
+
+        # После выгрузки версия секции увеличивается.
+        # Не возвращаем в очередь устаревшую работу.
+        if not planet.chunks.has(chunk_key):
+            continue
+
+        var current_version: int = int(
+            section_versions.get(section_id, -1)
+        )
+        if current_version != task_version:
+            continue
+
+        var chunk_data: Dictionary = planet.chunks[chunk_key]
+        if not bool(chunk_data.get("generated", false)):
+            continue
+
+        push_warning(
+            "Section worker finished without a result. Re-queueing section: %s"
+            % str(section_id)
+        )
+
+        # Не увеличиваем версию: это повтор той же самой работы,
+        # а не новое изменение блоков.
+        if not queued_sections.has(section_id):
+            queued_sections[section_id] = true
+            section_queue.append(section_id)
+
+func apply_completed_section_data() -> void:
+    section_mutex.lock()
+
+    if completed_section_data.is_empty():
+        section_mutex.unlock()
+        return
+
+    var results: Array = completed_section_data.values()
+    completed_section_data.clear()
+
+    section_mutex.unlock()
+
+    for result: Dictionary in results:
+
+        var section_id: Vector3i = result["section_id"]
+        var request_id: int = int(result["request_id"])
+
+        # Проверяем, что это всё ещё актуальный запрос.
+        if active_section_requests.get(section_id, -1) != request_id:
+            continue
+
+        active_section_requests.erase(section_id)
+
+        var current_version: int = int(
+            section_versions.get(section_id, -1)
+        )
+        # Пока поток работал, блоки могли измениться.
+        if int(result["version"]) != current_version:
+            continue
+
+        var chunk_key: Vector3i = result["chunk_key"]
+        var section_key: Vector3i = result["section_key"]
+
+        if not planet.chunks.has(chunk_key):
+            continue
+
+        var chunk_data: Dictionary = planet.chunks[chunk_key]
+
+        if not bool(chunk_data.get("generated", false)):
+            continue
+
+        planet._clear_temporary_section_faces(
+            chunk_key,
+            section_key
+        )
+
+        planet._finish_section_geometry(
+            chunk_key,
+            section_key,
+            result["vertices"],
+            result["normals"]
+        )
+
+func create_section_snapshot(
+    chunk_key: Vector3i,
+    section_key: Vector3i
+) -> PackedByteArray:
+
+    var snapshot := PackedByteArray()
+    snapshot.resize(
+        SECTION_SNAPSHOT_SIZE
+        * SECTION_SNAPSHOT_SIZE
+        * SECTION_SNAPSHOT_SIZE
+    )
+
+    var origin := planet.get_section_origin(chunk_key, section_key)
+    var size: int = planet.SIZE
+    var radius_twice: int = roundi(planet.RADIUS * 2.0)
+    var radius_squared: int = radius_twice * radius_twice
+
+    for z in range(-1, planet.SECTION_SIZE + 1):
+        var gz: int = origin.z + z
+        var dz: int = gz * 2 + 1 - size
+        var dz_squared: int = dz * dz
+
+        for y in range(-1, planet.SECTION_SIZE + 1):
+            var gy: int = origin.y + y
+            var dy: int = gy * 2 + 1 - size
+            var dyz_squared: int = dy * dy + dz_squared
+
+            for x in range(-1, planet.SECTION_SIZE + 1):
+                var gx: int = origin.x + x
+
+                var index := (
+                    (z + 1) * SECTION_SNAPSHOT_SIZE * SECTION_SNAPSHOT_SIZE
+                    + (y + 1) * SECTION_SNAPSHOT_SIZE
+                    + (x + 1)
+                )
+
+                if (
+                    gx < 0 or gx >= size
+                    or gy < 0 or gy >= size
+                    or gz < 0 or gz >= size
+                ):
+                    continue
+
+                var dx: int = gx * 2 + 1 - size
+
+                if dx * dx + dyz_squared > radius_squared:
+                    continue
+
+                if planet.block_store.is_destroyed_at(gx, gy, gz):
+                    continue
+
+                snapshot[index] = 1
+
+    return snapshot
+
+func invalidate_chunk(chunk_key: Vector3i) -> void:
+    # Удаляем ожидающие секции и инвалидируем результаты уже запущенных задач.
+    for z in range(planet.SECTIONS_PER_CHUNK):
+        for y in range(planet.SECTIONS_PER_CHUNK):
+            for x in range(planet.SECTIONS_PER_CHUNK):
+                var section_key := Vector3i(x, y, z)
+                var section_id: Vector3i = make_section_id(
+                    chunk_key,
+                    section_key
+                )
+
+                section_queue.erase(section_id)
+                queued_sections.erase(section_id)
+
+                section_versions[section_id] = (
+                    int(section_versions.get(section_id, 0)) + 1
+                )
+
+func wait_for_tasks() -> void:
+    for task_id_variant in section_worker_task_ids.keys():
+        var task_id: int = int(task_id_variant)
+        WorkerThreadPool.wait_for_task_completion(task_id)
+
+    section_worker_task_ids.clear()
+
+func get_waiting_result_count() -> int:
+    section_mutex.lock()
+    var count: int = completed_section_data.size()
+    section_mutex.unlock()
+    return count
