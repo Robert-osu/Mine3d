@@ -70,10 +70,11 @@ func is_destroyed_at(x: int, y: int, z: int) -> bool:
 
 func set_destroyed(cell: Vector3i) -> void:
     var section_id := get_global_section_key(cell)
-    var delta: PackedByteArray = section_deltas.get(
-        section_id,
-        PackedByteArray()
-    )
+    var delta: PackedByteArray
+    if section_deltas.has(section_id):
+        delta = section_deltas[section_id]
+    else:
+        delta = PackedByteArray()
 
     if delta.is_empty():
         delta.resize(SECTION_VOLUME)
