@@ -32,6 +32,13 @@ class_name GameSettings
 @export_range(1, 16) var max_section_jobs_per_frame: int = 2
 
 # ============================================================
+# BOTS
+# ============================================================
+
+@export_group("Bots")
+@export_range(0, 1000, 1) var max_bots: int = 128
+
+# ============================================================
 # PLAYER
 # ============================================================
 
@@ -98,4 +105,3 @@ class_name GameSettings
 
 @export_group("Logging")
 @export var enable_logs: bool = true
-
