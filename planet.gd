@@ -72,6 +72,9 @@ var streaming_source_cache: Dictionary = {}
 var streaming_centers: Array[Vector3i] = []
 var streaming_required_chunks: Dictionary = {}
 
+# Кэш расстояний сбрасывается только при изменении центров источников.
+var chunk_priority_cache: Dictionary = {}
+
 var chunk_queue: Array[Vector3i] = []
 var active_chunk_requests: Dictionary = {}
 var completed_chunk_data: Dictionary = {}
@@ -831,22 +834,27 @@ func apply_completed_chunk_data() -> void:
 func _process_pending_initial_sections() -> void:
     var budget: int = settings.sections_per_frame
 
-    var chunk_keys: Array = chunks.keys()
+    # Сортируем только чанки, у которых действительно ожидает геометрия.
+    var chunk_keys: Array[Vector3i] = []
+    for key_variant in chunks.keys():
+        var key: Vector3i = key_variant
+        var chunk_data: Dictionary = chunks[key]
+        if chunk_data.has("pending_section_keys"):
+            chunk_keys.append(key)
+
+    if chunk_keys.is_empty():
+        return
+
     chunk_keys.sort_custom(_sort_chunk_keys_near_player)
 
-    for key_variant in chunk_keys:
+    for key in chunk_keys:
         if budget <= 0:
             break
-
-        var key: Vector3i = key_variant
 
         if not chunks.has(key):
             continue
 
         var chunk_data: Dictionary = chunks[key]
-
-        if not chunk_data.has("pending_section_keys"):
-            continue
 
         var section_keys: Array = chunk_data["pending_section_keys"]
         var section_build_data: Dictionary = chunk_data["pending_section_data"]
@@ -1324,6 +1332,7 @@ func update_streaming_sources(sources: Dictionary) -> void:
 
     if sources_changed:
         streaming_source_cache = next_source_cache
+        chunk_priority_cache.clear()
         streaming_required_chunks.clear()
 
         # Объединяем загрузочные области всех источников.
@@ -1460,10 +1469,10 @@ func unload_chunk(key: Vector3i) -> void:
 
 
 func chunk_priority_distance(key: Vector3i) -> int:
-    # Приоритет определяется ближайшим источником загрузки:
-    # игроком или ботом. Это работает и для пересекающихся областей.
-    if streaming_centers.is_empty():
-        return 2147483647
+    # Кэш устраняет повторный перебор источников при сортировке
+    # и выборе каждого следующего чанка из очереди.
+    if chunk_priority_cache.has(key):
+        return int(chunk_priority_cache[key])
 
     var best_distance: int = 2147483647
 
@@ -1476,6 +1485,7 @@ func chunk_priority_distance(key: Vector3i) -> int:
         if distance < best_distance:
             best_distance = distance
 
+    chunk_priority_cache[key] = best_distance
     return best_distance
 
 
