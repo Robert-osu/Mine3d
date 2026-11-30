@@ -80,10 +80,9 @@ var next_request_id: int = 0
 
 
 # -----------------------------------------------------------------------------
-# ASYNC SECTION BUILDER
+# SECTION AND GEOMETRY HELPERS
 # -----------------------------------------------------------------------------
 
-const SECTION_MESHER = preload("res://planet_section_mesher.gd")
 const SECTION_GEOMETRY = preload("res://planet_section_geometry.gd")
 const COORDINATES = preload("res://planet_coordinates.gd")
 
