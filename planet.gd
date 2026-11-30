@@ -1298,6 +1298,10 @@ func update_streaming_sources(sources: Dictionary) -> void:
 
     if not sources_changed:
         for source_id in next_source_cache:
+            if not streaming_source_cache.has(source_id):
+                sources_changed = true
+                break
+
             var next_data: Dictionary = next_source_cache[source_id]
             var previous_data: Dictionary = streaming_source_cache[source_id]
 
@@ -1349,29 +1353,29 @@ func update_streaming_sources(sources: Dictionary) -> void:
             if not chunks.has(key):
                 create_chunk(key)
 
-    # Сохраняем уже загруженные чанки в unload_radius любого источника.
-    # Проверка выполняется и без перестройки кэша: другой источник мог
-    # недавно загрузить чанк, который попадает в радиус удержания.
-    var retained_chunks: Dictionary = streaming_required_chunks.duplicate()
-    var loaded_keys: Array = chunks.keys()
+    if sources_changed:
+        # Сохраняем уже загруженные чанки в unload_radius любого источника.
+        # Это также удерживает чанк, который был загружен другой областью.
+        var retained_chunks: Dictionary = streaming_required_chunks.duplicate()
+        var loaded_keys: Array = chunks.keys()
 
-    for key_variant in loaded_keys:
-        var key: Vector3i = key_variant
+        for key_variant in loaded_keys:
+            var key: Vector3i = key_variant
 
-        for center_chunk in streaming_centers:
-            if (
-                absi(key.x - center_chunk.x) <= settings.unload_radius
-                and absi(key.y - center_chunk.y) <= settings.unload_radius
-                and absi(key.z - center_chunk.z) <= settings.unload_radius
-            ):
-                retained_chunks[key] = true
-                break
+            for center_chunk in streaming_centers:
+                if (
+                    absi(key.x - center_chunk.x) <= settings.unload_radius
+                    and absi(key.y - center_chunk.y) <= settings.unload_radius
+                    and absi(key.z - center_chunk.z) <= settings.unload_radius
+                ):
+                    retained_chunks[key] = true
+                    break
 
-    # Выгружаем только те чанки, которые больше не нужны ни одному источнику.
-    for key_variant in loaded_keys:
-        var key: Vector3i = key_variant
-        if not retained_chunks.has(key):
-            unload_chunk(key)
+        # Выгружаем только те чанки, которые больше не нужны ни одному источнику.
+        for key_variant in loaded_keys:
+            var key: Vector3i = key_variant
+            if not retained_chunks.has(key):
+                unload_chunk(key)
 
 func is_valid_chunk(key: Vector3i) -> bool:
     var max_chunks: int = ceili(float(SIZE) / CHUNK_SIZE)
