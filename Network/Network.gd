@@ -498,7 +498,8 @@ func _simulate_server_player(
 		server_player.look_direction,
 		server_player.buttons,
 		server_player.previous_buttons,
-		delta
+		delta,
+		settings
 	)
 
 	server_player.position = result["position"]
@@ -688,7 +689,8 @@ func process_local_player(
 		look_direction,
 		buttons,
 		local_previous_buttons,
-		delta
+		delta,
+		settings
 	)
 
 	player.global_position = result["position"]
@@ -1082,7 +1084,8 @@ func _reconcile_player(
 			frame["look_direction"],
 			int(frame["buttons"]),
 			previous_buttons,
-			float(frame["delta"])
+			float(frame["delta"]),
+			settings
 		)
 
 		corrected_position = result["position"]
