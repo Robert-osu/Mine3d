@@ -428,21 +428,14 @@ func _server_physics_process(_delta: float) -> void:
 
 	bot_manager.spawn_configured_bots_if_needed()
 
-	# Dedicated server must generate terrain around bots itself.
-	# Do not depend on Player._ready() or a connected graphical client
-	# to call Planet.update_streaming().
-	var streaming_player: ServerPlayer = null
-	for player_variant in server_players.values():
-		var candidate: ServerPlayer = player_variant
-		if candidate.is_bot:
-			streaming_player = candidate
-			break
+	# Сервер загружает чанки вокруг каждого зарегистрированного игрока
+	# и бота. Planet объединяет пересекающиеся области источников.
+	var streaming_sources: Dictionary = {}
+	for player_id in server_players:
+		var server_player: ServerPlayer = server_players[player_id]
+		streaming_sources[player_id] = server_player.position
 
-	if streaming_player == null and not server_players.is_empty():
-		streaming_player = server_players.values()[0]
-
-	if streaming_player != null:
-		current_planet.update_streaming(streaming_player.position)
+	current_planet.update_streaming_sources(streaming_sources)
 
 	server_physics_tick += 1
 	snapshot_counter += 1
