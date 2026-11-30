@@ -896,44 +896,13 @@ func _broadcast_player_states() -> void:
 	if not multiplayer.is_server():
 		return
 
-	var states: Dictionary = {}
+	var chunks: Array[Dictionary] = REPLICATION_NETWORK_SCRIPT.build_snapshot_chunks(
+		server_players,
+		MAX_SNAPSHOT_CHUNK_BYTES
+	)
 
-	for id in server_players:
-		var server_player: ServerPlayer = server_players[id]
-
-		states[id] = {
-			"position": server_player.position,
-			"velocity": server_player.velocity,
-			"heading": server_player.heading,
-			"acknowledged_input": server_player.last_input_sequence,
-			"previous_buttons": server_player.previous_buttons,
-			"grounded": server_player.grounded
-		}
-
-	if states.is_empty():
+	if chunks.is_empty():
 		return
-
-	# ENet MTU is about 1392 bytes. Keep the serialized state payload
-	# comfortably below it so one lost fragment cannot discard a whole snapshot.
-	var chunks: Array[Dictionary] = []
-	var current_chunk: Dictionary = {}
-
-	for id in states:
-		var candidate_chunk: Dictionary = current_chunk.duplicate()
-		candidate_chunk[id] = states[id]
-
-		if (
-			not current_chunk.is_empty()
-			and var_to_bytes(candidate_chunk).size() > MAX_SNAPSHOT_CHUNK_BYTES
-		):
-			chunks.append(current_chunk)
-			current_chunk = {}
-			current_chunk[id] = states[id]
-		else:
-			current_chunk = candidate_chunk
-
-	if not current_chunk.is_empty():
-		chunks.append(current_chunk)
 
 	# All chunks share one server tick. The client applies the snapshot
 	# only after every chunk for that tick has arrived.
