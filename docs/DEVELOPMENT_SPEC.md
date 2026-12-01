@@ -256,15 +256,13 @@ Record answers here when confirmed by the project owner:
 
 This audit targets reuse of the ready-made C++ `VoxelMesherTransvoxel` as a visual mesher only. The earlier broad Voxel Tools evaluation in § 7 does not establish that the smooth mesher can directly consume Mine3d's binary block data.
 
-**Not yet verified against a pinned source revision:**
+**Initial audit questions and their current status:**
 
-- Exact GDScript class/method signatures and required arguments.
-- Whether direct mesher calls can safely run in Mine3d's current worker-thread jobs.
-- Exact SDF encoding, supported channel depth, and conversion semantics.
-- Exact buffer dimensions/halo convention for this mesher version (do not assume an 11³ buffer until confirmed).
-- Mesh surface/material layout and resource/thread ownership requirements.
-- Availability and compatibility of prebuilt GDExtension binaries for the project's target platforms and exact Godot 4.7.2 build.
-- Whether the extension can be used without its broader terrain/storage stack.
+- The pinned v1.7x GDScript API, SDF channel, 32-bit depth, and asymmetric 1/2 padding were verified against upstream source and exercised in the user's Godot 4.7.2 run.
+- The official GDExtension loaded and registered the required classes in the user's Godot 4.7.2 environment; the direct `build_mesh()` path ran successfully without a `VoxelTerrain`.
+- The captured-data SDF conversion and the tested adjacent-section seam path passed the user-run checks recorded in § 9.
+- Safe use of the script-facing mesher wrapper from Mine3d's `WorkerThreadPool` remains unverified. Keep resource creation on the main thread unless separately proven safe.
+- Compatibility beyond the tested Linux/Godot 4.7.2 setup, target-platform packaging, full material behavior, memory/allocation cost, and production-scale edit/remesh latency remain unverified.
 
 **Key technical risk:** a signed-distance field derived from binary occupancy can smooth the boundary, but it does not automatically create rich geological detail. Noise/displacement must be deterministic in world coordinates and constrained so it does not introduce section seams, erase narrow features, or change the authoritative block topology. The prototype must compare a plain distance transform, controlled smoothing, and low-amplitude deterministic surface detail.
 
@@ -300,7 +298,7 @@ Upstream references inspected:
 - An 11³ Transvoxel input is only the sample region required to mesh the 8³ section; it is not necessarily enough source occupancy to calculate a stable signed distance at every sample. If SDF distances are clamped to a finite radius, the converter must read a larger, deterministic occupancy halo (11³ plus the chosen distance radius on every side) and then crop the resulting SDF to the exact 11³ mesher input. The distance clamp/radius and any noise must be based on global voxel coordinates so adjacent sections calculate identical shared samples. The final halo size is a prototype parameter to benchmark, not yet fixed.
 - The planet's current terrain material is a single `StandardMaterial3D`. A smooth Transvoxel mesh may need different shading/texture projection; this is a separate acceptance item, not an assumption that the current material will look correct.
 
-**Current audit decision:** Voxel Tools remains a viable candidate for the standalone prototype. The public API and SDF/padding requirements are now source-verified. Godot 4.7.2 runtime loading, direct-call threading, conversion cost, seam behavior, and visual quality remain unverified. No addon or runtime code has been added to Mine3d.
+**Current audit decision:** Voxel Tools remains a viable candidate for the isolated prototype. The public API, SDF/padding requirements, Godot 4.7.2 class registration, captured-data conversion, and tested same-resolution seam path have been verified. Script-wrapper worker-thread safety, broader platform compatibility, production memory/edit cost, and satisfactory natural terrain appearance remain unverified. No production terrain/runtime integration has been made.
 
 
 
@@ -314,7 +312,7 @@ Added an isolated Godot project under `tools/transvoxel_prototype/`:
 - Reports occupancy conversion, SDF conversion, and meshing time plus vertex/triangle counts.
 - The downloaded addon binaries are intentionally not committed; the local addon directory is Git-ignored and setup instructions are in the prototype README.
 
-This is only the first API/visual smoke-test harness. It has not yet been run in the user's local Godot 4.7.2 environment. It does not yet prove adjacent 8³ section seam correctness, worker-thread safety, Mine3d material compatibility, or acceptable conversion performance. Mine3d runtime code and its existing mesher remain unchanged.
+The harness has since been run by the user on Godot 4.7.2 using captured Mine3d occupancy. The latest global-SDF validation and measured timings are recorded in § 9. It proves the tested conversion and seam cases only; it does not establish worker-thread safety, full Mine3d material compatibility, production memory cost, or acceptable edit/remesh latency. Mine3d runtime code and its existing mesher remain unchanged.
 
 
 ### Follow-up research — current planet representation and SDF conversion (2026-12-01)
