@@ -15,10 +15,16 @@ height = 1.4
 [sub_resource type="Environment" id="Environment_5vmv2"]
 background_mode = 1
 ambient_light_source = 2
-ambient_light_color = Color(0.20784314, 0.2509804, 0.32156864, 1)
-ambient_light_energy = 0.8
+ambient_light_color = Color(0.82, 0.86, 0.92, 1)
+ambient_light_energy = 1.25
 
 [node name="Main" type="Node3D" unique_id=1964675748]
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=1901167808]
+rotation_degrees = Vector3(-45, -30, 0)
+light_color = Color(1, 0.96, 0.9, 1)
+light_energy = 1.1
+shadow_enabled = true
 
 [node name="Planet" type="StaticBody3D" parent="." unique_id=540945019 groups=["planet"]]
 script = ExtResource("1_ig7tw")
