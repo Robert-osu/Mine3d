@@ -8,8 +8,6 @@ const PATCH_SECTIONS_X := 6
 const PATCH_SECTIONS_Y := 12
 const PATCH_SECTIONS_Z := 12
 const CAPTURE_PLANET_SCALE := 5
-const USE_SHAPE_EXPERIMENT := true
-const SHAPE_EXPERIMENT = preload("res://tools/transvoxel_prototype/planet_shape_experiment.gd")
 
 
 func _initialize() -> void:
@@ -64,7 +62,6 @@ func _capture_planet_patch() -> void:
 	var section_size := int(planet.SECTION_SIZE)
 	var buffer_size := section_size + minimum_padding + maximum_padding
 	var source_size := buffer_size + SDF_RADIUS * 2
-	var shape_noise_fields: Dictionary = SHAPE_EXPERIMENT.create_noise_fields()
 
 	# Capture a contiguous 3D volume around the +X surface. A tangent-only
 	# grid at one fixed X coordinate is merely a planar cross-section and
@@ -107,11 +104,9 @@ func _capture_planet_patch() -> void:
 		for y in range(source_dimensions.y):
 			for x in range(source_dimensions.x):
 				var global_cell := source_origin + Vector3i(x, y, z)
+				# Capture only canonical runtime occupancy. Shape experiments must
+				# enter through Planet.is_solid(), never bypass its destroyed-block store.
 				var solid := planet.is_solid(global_cell.x, global_cell.y, global_cell.z)
-				if USE_SHAPE_EXPERIMENT:
-					solid = SHAPE_EXPERIMENT.is_solid(
-						global_cell, int(planet.SIZE), float(planet.RADIUS), shape_noise_fields
-					)
 				var index := x + y * source_dimensions.x + z * source_dimensions.x * source_dimensions.y
 				occupancy[index] = 1 if solid else 0
 				if solid:
@@ -146,8 +141,6 @@ func _capture_planet_patch() -> void:
 	config.set_value("capture", "maximum_padding", maximum_padding)
 	config.set_value("capture", "planet_size", int(planet.SIZE))
 	config.set_value("capture", "planet_radius", float(planet.RADIUS))
-	config.set_value("capture", "shape_experiment", USE_SHAPE_EXPERIMENT)
-	config.set_value("capture", "shape_seed", SHAPE_EXPERIMENT.SHAPE_SEED)
 	var config_error := config.save(OUTPUT_CONFIG_PATH)
 	if config_error != OK:
 		push_error("Could not write capture metadata. Error: %d" % config_error)
@@ -156,7 +149,7 @@ func _capture_planet_patch() -> void:
 
 	print("--- Mine3d 3D surface volume capture ---")
 	print("Planet | scale=%d | size=%d | radius=%.1f" % [CAPTURE_PLANET_SCALE, int(planet.SIZE), float(planet.RADIUS)])
-	print("Shape | %s | seed=%d" % ["multi-scale deterministic" if USE_SHAPE_EXPERIMENT else "original Planet.is_solid", SHAPE_EXPERIMENT.SHAPE_SEED])
+	print("Shape | canonical Planet.is_solid occupancy")
 	print("Patch origin | %s | %dx%dx%d sections | patch=%dx%dx%d blocks" % [
 		str(patch_origin), PATCH_SECTIONS_X, PATCH_SECTIONS_Y, PATCH_SECTIONS_Z,
 		PATCH_SECTIONS_X * section_size, PATCH_SECTIONS_Y * section_size, PATCH_SECTIONS_Z * section_size
