@@ -46,7 +46,7 @@ The output reports:
 - occupancy, SDF conversion, and meshing times;
 - generated vertex and triangle counts.
 
-The initial SDF conversion uses a bounded nearest-opposite-voxel search. It is a deliberately simple reference implementation for validating the API and visual result, not the final optimized converter. Its search radius, distance approximation, section halo, seam behavior, and performance still need measurement before integration.
+The initial SDF conversion uses a bounded nearest-opposite-voxel search. It is a deliberately simple reference implementation for validating the API and visual result, not the final optimized converter. Its search radius, distance approximation, section halo, seam behavior, and performance still need measurement before integration. On startup, the harness also runs `section_sdf_test.gd`: analytic plane/isolated-cell/one-cell-wall checks, followed by two adjacent 8³ section buffers. It compares the shared SDF input samples using the actual padding reported by the loaded mesher and builds both section meshes.
 
 ## Current scope and limitations
 
@@ -54,4 +54,6 @@ The initial SDF conversion uses a bounded nearest-opposite-voxel search. It is a
 - The mined cell is removed from the occupancy source before SDF conversion.
 - SDF exists only for this test invocation; no data is saved or replicated.
 - No worker-thread call is made. The GDScript-facing `build_mesh()` wrapper creates Godot mesh resources, so its worker-thread safety is not assumed.
-- This first scene is not yet a seam test for adjacent 8³ Mine3d sections.
+- The shared-sample check is a seam-input prerequisite, not proof of crack-free mesh boundaries; boundary-vertex comparison is still required.
+- Section occupancy is currently synthetic and deterministic, not captured from Mine3d's authoritative block store.
+- The bounded nearest-opposite search is still the only implemented converter; an EDT comparison and local Godot 4.7.2 execution remain outstanding.
