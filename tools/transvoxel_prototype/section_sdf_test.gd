@@ -136,14 +136,37 @@ static func _build_section_buffer(
 	minimum_padding: int,
 	buffer_size: int
 ) -> Object:
+	# The mesher needs 11³ samples for an 8³ output section. Each of those
+	# samples needs a radius-3 occupancy neighborhood for the clamped SDF,
+	# so build a 17³ source volume and crop its central 11³ region.
+	var source_size := buffer_size + SDF_SEARCH_RADIUS * 2
+	var source_origin := section_origin - Vector3i.ONE * (minimum_padding + SDF_SEARCH_RADIUS)
+	var occupancy := PackedByteArray()
+	occupancy.resize(source_size * source_size * source_size)
+	for z in range(source_size):
+		for y in range(source_size):
+			for x in range(source_size):
+				var global_pos := source_origin + Vector3i(x, y, z)
+				occupancy[_volume_index(x, y, z, source_size)] = 1 if _is_solid(-1, global_pos) else 0
+
+	var to_solid := _edt_squared_distance(occupancy, source_size, true)
+	var to_air := _edt_squared_distance(occupancy, source_size, false)
 	var buffer: Object = ClassDB.instantiate("VoxelBuffer")
 	buffer.call("create", buffer_size, buffer_size, buffer_size)
 	buffer.call("set_channel_depth", CHANNEL_SDF, DEPTH_32_BIT)
 	for z in range(buffer_size):
 		for y in range(buffer_size):
 			for x in range(buffer_size):
-				var global_pos := section_origin + Vector3i(x, y, z) - Vector3i.ONE * minimum_padding
-				var value := _sample_planet_sdf(global_pos)
+				var source_x := x + SDF_SEARCH_RADIUS
+				var source_y := y + SDF_SEARCH_RADIUS
+				var source_z := z + SDF_SEARCH_RADIUS
+				var source_index := _volume_index(source_x, source_y, source_z, source_size)
+				var is_solid := occupancy[source_index] != 0
+				var squared_distance: float = to_air[source_index] if is_solid else to_solid[source_index]
+				var distance := 3.5
+				if squared_distance <= float(SDF_SEARCH_RADIUS * SDF_SEARCH_RADIUS):
+					distance = maxf(0.001, sqrt(squared_distance) - 0.5)
+				var value := -distance if is_solid else distance
 				buffer.call("set_voxel_f", value, x, y, z, CHANNEL_SDF)
 	return buffer
 
