@@ -1405,4 +1405,5 @@ func mining_result(
 
 
 func _rollback_pending_mining_predictions() -> void:
-	mining_network.clear_predictions()
+	var current_planet := _get_planet()
+	mining_network.clear_predictions(current_planet)
