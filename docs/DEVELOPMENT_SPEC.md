@@ -2,7 +2,7 @@
 
 > Living project context and action plan. Update this document when architecture, constraints, priorities, or decisions change.
 > Last reviewed: 2026-12-01
-> Active work branch: `feature/planet-streaming-roadmap`
+> Active work branch: `feature/transvoxel-visual-prototype`
 > Base branch: `refactor/project-cleanup`
 
 ## 1. Project summary
@@ -221,7 +221,7 @@ No scheduler or terrain code has been changed as part of this audit.
 
 **Confirmed behavior:** mining remains block-based; only the rendered surface is smoothed in this first experiment. Existing block storage, persistent deltas, server authority, network protocol, and custom collision remain unchanged.
 
-**Next action:** audit the pinned Voxel Tools source and official GDExtension release for the exact Transvoxel API, SDF requirements, padding, thread-safety, Godot 4.7.2 compatibility, and build/package details. Then create a standalone minimal prototype before touching Mine3d runtime code.
+**Next action:** run the standalone harness in `tools/transvoxel_prototype/` with the official v1.7x GDExtension on Godot 4.7.2. Verify runtime registration, actual padding values, visible mesh output, mined-cell rebuild, and timing. Then extend the harness with adjacent 8³ section/seam tests and benchmark the SDF conversion. Do not integrate into Mine3d runtime until these checks pass.
 
 ## 10. Open decisions
 
@@ -283,3 +283,16 @@ Upstream references inspected:
 
 **Current audit decision:** Voxel Tools remains a viable candidate for the standalone prototype. The public API and SDF/padding requirements are now source-verified. Godot 4.7.2 runtime loading, direct-call threading, conversion cost, seam behavior, and visual quality remain unverified. No addon or runtime code has been added to Mine3d.
 
+
+
+### Standalone prototype harness — branch `feature/transvoxel-visual-prototype` (2026-12-01)
+
+Added an isolated Godot project under `tools/transvoxel_prototype/`:
+
+- Loads the local official Voxel Tools GDExtension directly and verifies the three required classes at runtime.
+- Instantiates `VoxelMesherTransvoxel`, queries its actual padding values, creates a `VoxelBuffer` with a 32-bit SDF channel, and calls `build_mesh()` without a `VoxelTerrain`.
+- Generates a deterministic irregular spherical block-occupancy field, converts it to a transient bounded signed-distance field, and allows toggling one removed block with the M key.
+- Reports occupancy conversion, SDF conversion, and meshing time plus vertex/triangle counts.
+- The downloaded addon binaries are intentionally not committed; the local addon directory is Git-ignored and setup instructions are in the prototype README.
+
+This is only the first API/visual smoke-test harness. It has not yet been run in the user's local Godot 4.7.2 environment. It does not yet prove adjacent 8³ section seam correctness, worker-thread safety, Mine3d material compatibility, or acceptable conversion performance. Mine3d runtime code and its existing mesher remain unchanged.
