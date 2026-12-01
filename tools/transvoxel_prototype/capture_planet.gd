@@ -69,7 +69,7 @@ func _capture_planet_patch() -> void:
 		floori(float(target_cell.y) / section_size) * section_size,
 		floori(float(target_cell.z) / section_size) * section_size
 	)
-	var patch_origin := center_section - Vector3i(0, PATCH_SECTIONS / 2 * section_size, PATCH_SECTIONS / 2 * section_size)
+	var patch_origin := center_section - Vector3i(0, int(PATCH_SECTIONS * 0.5) * section_size, PATCH_SECTIONS / 2 * section_size)
 	var tile_volume := source_size * source_size * source_size
 	var occupancy := PackedByteArray()
 	occupancy.resize(tile_volume * PATCH_SECTIONS * PATCH_SECTIONS)
