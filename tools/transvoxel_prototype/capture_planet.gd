@@ -4,7 +4,9 @@ const EXTENSION_PATH := "res://tools/transvoxel_prototype/addons/zylann.voxel/vo
 const OUTPUT_DATA_PATH := "res://tools/transvoxel_prototype/captured_section.bin"
 const OUTPUT_CONFIG_PATH := "res://tools/transvoxel_prototype/captured_section.cfg"
 const SDF_RADIUS := 3
-const PATCH_SECTIONS := 8
+const PATCH_SECTIONS_X := 4
+const PATCH_SECTIONS_Y := 8
+const PATCH_SECTIONS_Z := 8
 const CAPTURE_PLANET_SCALE := 5
 
 
@@ -61,8 +63,9 @@ func _capture_planet_patch() -> void:
 	var buffer_size := section_size + minimum_padding + maximum_padding
 	var source_size := buffer_size + SDF_RADIUS * 2
 
-	# Keep the radial (+X) section fixed and expand in both tangent axes.
-	# The center tile is aligned with the original single-section capture.
+	# Capture a contiguous 3D volume around the +X surface. A tangent-only
+	# grid at one fixed X coordinate is merely a planar cross-section and
+	# produces a disk, not a curved surface patch.
 	var center: Vector3 = planet.get_planet_center()
 	var target_cell := Vector3i(
 		floori(center.x + float(planet.RADIUS) - 1.0),
@@ -74,27 +77,35 @@ func _capture_planet_patch() -> void:
 		floori(float(target_cell.y) / section_size) * section_size,
 		floori(float(target_cell.z) / section_size) * section_size
 	)
-	var patch_origin := center_section - Vector3i(0, int(PATCH_SECTIONS * 0.5) * section_size, PATCH_SECTIONS / 2 * section_size)
+	var patch_origin := center_section - Vector3i(
+		(PATCH_SECTIONS_X / 2) * section_size,
+		(PATCH_SECTIONS_Y / 2) * section_size,
+		(PATCH_SECTIONS_Z / 2) * section_size
+	)
 	var tile_volume := source_size * source_size * source_size
+	var tile_count := PATCH_SECTIONS_X * PATCH_SECTIONS_Y * PATCH_SECTIONS_Z
 	var occupancy := PackedByteArray()
-	occupancy.resize(tile_volume * PATCH_SECTIONS * PATCH_SECTIONS)
+	occupancy.resize(tile_volume * tile_count)
 	var solid_count := 0
 
-	for tile_z in range(PATCH_SECTIONS):
-		for tile_y in range(PATCH_SECTIONS):
-			var section_origin := patch_origin + Vector3i(0, tile_y * section_size, tile_z * section_size)
-			var source_origin := section_origin - Vector3i(minimum_padding + SDF_RADIUS, minimum_padding + SDF_RADIUS, minimum_padding + SDF_RADIUS)
-			var tile_index := tile_z * PATCH_SECTIONS + tile_y
-			var tile_offset := tile_index * tile_volume
-			for z in range(source_size):
-				for y in range(source_size):
-					for x in range(source_size):
-						var global_cell := source_origin + Vector3i(x, y, z)
-						var solid := planet.is_solid(global_cell.x, global_cell.y, global_cell.z)
-						var index := tile_offset + x + y * source_size + z * source_size * source_size
-						occupancy[index] = 1 if solid else 0
-						if solid:
-							solid_count += 1
+	for tile_z in range(PATCH_SECTIONS_Z):
+		for tile_y in range(PATCH_SECTIONS_Y):
+			for tile_x in range(PATCH_SECTIONS_X):
+				var section_origin := patch_origin + Vector3i(
+					tile_x * section_size, tile_y * section_size, tile_z * section_size
+				)
+				var source_origin := section_origin - Vector3i.ONE * (minimum_padding + SDF_RADIUS)
+				var tile_index := (tile_z * PATCH_SECTIONS_Y + tile_y) * PATCH_SECTIONS_X + tile_x
+				var tile_offset := tile_index * tile_volume
+				for z in range(source_size):
+					for y in range(source_size):
+						for x in range(source_size):
+							var global_cell := source_origin + Vector3i(x, y, z)
+							var solid := planet.is_solid(global_cell.x, global_cell.y, global_cell.z)
+							var index := tile_offset + x + y * source_size + z * source_size * source_size
+							occupancy[index] = 1 if solid else 0
+							if solid:
+								solid_count += 1
 
 	var data_file := FileAccess.open(OUTPUT_DATA_PATH, FileAccess.WRITE)
 	if data_file == null:
@@ -108,8 +119,12 @@ func _capture_planet_patch() -> void:
 	config.set_value("capture", "section_origin", patch_origin)
 	config.set_value("capture", "center_section_origin", center_section)
 	config.set_value("capture", "section_size", section_size)
-	config.set_value("capture", "patch_sections", PATCH_SECTIONS)
-	config.set_value("capture", "patch_size", PATCH_SECTIONS * section_size)
+	config.set_value("capture", "patch_sections_x", PATCH_SECTIONS_X)
+	config.set_value("capture", "patch_sections_y", PATCH_SECTIONS_Y)
+	config.set_value("capture", "patch_sections_z", PATCH_SECTIONS_Z)
+	config.set_value("capture", "patch_size_x", PATCH_SECTIONS_X * section_size)
+	config.set_value("capture", "patch_size_y", PATCH_SECTIONS_Y * section_size)
+	config.set_value("capture", "patch_size_z", PATCH_SECTIONS_Z * section_size)
 	config.set_value("capture", "buffer_size", buffer_size)
 	config.set_value("capture", "source_size", source_size)
 	config.set_value("capture", "sdf_radius", SDF_RADIUS)
@@ -125,9 +140,9 @@ func _capture_planet_patch() -> void:
 
 	print("--- Mine3d tangent patch capture ---")
 	print("Planet | scale=%d | size=%d | radius=%.1f" % [CAPTURE_PLANET_SCALE, int(planet.SIZE), float(planet.RADIUS)])
-	print("Patch origin | %s | %dx%d sections | patch=%dx%d blocks" % [
-		str(patch_origin), PATCH_SECTIONS, PATCH_SECTIONS,
-		PATCH_SECTIONS * section_size, PATCH_SECTIONS * section_size
+	print("Patch origin | %s | %dx%dx%d sections | patch=%dx%dx%d blocks" % [
+		str(patch_origin), PATCH_SECTIONS_X, PATCH_SECTIONS_Y, PATCH_SECTIONS_Z,
+		PATCH_SECTIONS_X * section_size, PATCH_SECTIONS_Y * section_size, PATCH_SECTIONS_Z * section_size
 	])
 	print("Center section | %s" % str(center_section))
 	print("Transvoxel padding | minimum=%d maximum=%d" % [minimum_padding, maximum_padding])
