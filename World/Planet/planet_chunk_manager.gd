@@ -172,36 +172,58 @@ func is_valid_chunk(key: Vector3i) -> bool:
 
 
 func chunk_intersects_planet(key: Vector3i) -> bool:
+    var bounds := _get_chunk_bounds(key)
+    var closest: Vector3 = planet.get_planet_center().clamp(
+        bounds["min"],
+        bounds["max"]
+    )
+    var min_distance_squared: float = closest.distance_squared_to(
+        planet.get_planet_center()
+    )
+
+    # Загружаем логические чанки внутри планеты, чтобы копание вглубь
+    # работало. Полностью внутренние чанки будут сразу помечены generated
+    # и не будут проходить дорогую визуальную генерацию.
+    var max_radius: float = planet.get_max_shape_radius()
+    return min_distance_squared <= max_radius * max_radius
+
+
+func _get_chunk_bounds(key: Vector3i) -> Dictionary:
     var chunk_min := Vector3(
         key.x * planet.CHUNK_SIZE,
         key.y * planet.CHUNK_SIZE,
         key.z * planet.CHUNK_SIZE
     )
-    var chunk_max: Vector3 = chunk_min + Vector3.ONE * planet.CHUNK_SIZE
+    return {
+        "min": chunk_min,
+        "max": chunk_min + Vector3.ONE * planet.CHUNK_SIZE
+    }
+
+
+func _chunk_max_distance_squared(bounds: Dictionary) -> float:
     var center: Vector3 = planet.get_planet_center()
-
-    # Для рендеринга нужны только чанки, пересекающие оболочку поверхности.
-    # Проверки только min_distance <= max_radius было недостаточно:
-    # она принимала каждый чанк глубоко внутри сплошного тела планеты.
-    var closest: Vector3 = center.clamp(chunk_min, chunk_max)
-    var min_distance_squared: float = closest.distance_squared_to(center)
-    var min_surface_radius: float = planet.get_min_shape_radius()
-    var max_surface_radius: float = planet.get_max_shape_radius()
-
-    if min_distance_squared > max_surface_radius * max_surface_radius:
-        return false
-
-    # Максимальное расстояние от центра до любой точки AABB чанка.
+    var chunk_min: Vector3 = bounds["min"]
+    var chunk_max: Vector3 = bounds["max"]
     var farthest_offset := Vector3(
         maxf(absf(chunk_min.x - center.x), absf(chunk_max.x - center.x)),
         maxf(absf(chunk_min.y - center.y), absf(chunk_max.y - center.y)),
         maxf(absf(chunk_min.z - center.z), absf(chunk_max.z - center.z))
     )
-    var max_distance_squared: float = farthest_offset.length_squared()
+    return farthest_offset.length_squared()
 
-    # Если весь чанк лежит внутри минимально возможного радиуса,
-    # он гарантированно находится в сплошном внутреннем объёме.
-    return max_distance_squared >= min_surface_radius * min_surface_radius
+
+func chunk_is_fully_inside_solid_core(key: Vector3i) -> bool:
+    var bounds := _get_chunk_bounds(key)
+    var min_radius: float = planet.get_min_shape_radius()
+    return _chunk_max_distance_squared(bounds) <= min_radius * min_radius
+
+
+func chunk_is_fully_outside_planet(key: Vector3i) -> bool:
+    var bounds := _get_chunk_bounds(key)
+    var center: Vector3 = planet.get_planet_center()
+    var closest: Vector3 = center.clamp(bounds["min"], bounds["max"])
+    var max_radius: float = planet.get_max_shape_radius()
+    return closest.distance_squared_to(center) > max_radius * max_radius
 
 
 func create_chunk(key: Vector3i) -> void:
@@ -216,14 +238,24 @@ func create_chunk(key: Vector3i) -> void:
 
     planet.add_child(root)
 
+    # Внутренний объём гарантированно сплошной, а внешний — гарантированно
+    # пустой. Для них не нужен скан 34^3 и построение 32^3 геометрии.
+    # Чанк всё равно остаётся в planet.chunks: при копании вглубь его
+    # секции можно перестраивать обычным section mesher.
+    var needs_surface_geometry: bool = (
+        not chunk_is_fully_inside_solid_core(key)
+        and not chunk_is_fully_outside_planet(key)
+    )
+
     planet.chunks[key] = {
         "root": root,
         "sections": {},
         "request_id": -1,
-        "generated": false
+        "generated": not needs_surface_geometry
     }
 
-    enqueue_chunk(key, false)
+    if needs_surface_geometry:
+        enqueue_chunk(key, false)
 
 
 func unload_chunk(key: Vector3i) -> void:
