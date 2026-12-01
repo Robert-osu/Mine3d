@@ -156,9 +156,10 @@ func _run() -> void:
 					return
 				output_index += 1
 	var uncached_usec := Time.get_ticks_usec() - uncached_start
-	var cache_hits := int(cache_context["cache_hits"])
-	var cache_misses := int(cache_context["cache_misses"])
-	var cache_entries: int = (cache_context["noise_cache"] as Dictionary).size()
+	var noise_cache: Dictionary = cache_context["noise_cache"]
+	var cache_hits := int(noise_cache.get("__hits", 0))
+	var cache_misses := int(noise_cache.get("__misses", 0))
+	var cache_entries: int = noise_cache.size() - 3
 	print(
 		"PASS exact cached occupancy | samples=%d | entries=%d | hits=%d | misses=%d | cached=%.3fms | uncached=%.3fms"
 		% [
