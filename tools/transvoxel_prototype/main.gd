@@ -17,6 +17,7 @@ const AIR_ACCELERATION := 12.0
 const GRAVITY := 24.0
 const JUMP_SPEED := 10.5
 const MOUSE_SENSITIVITY := 0.0025
+const CAMERA_DISTANCE := 5.5
 
 const EXTENSION_PATH := "res://addons/zylann.voxel/voxel.gdextension"
 
@@ -24,7 +25,7 @@ var _planet_noise := FastNoiseLite.new()
 var _player: CharacterBody3D
 var _camera_pivot: Node3D
 var _camera: Camera3D
-var _camera_pitch := -0.18
+var _camera_pitch := 0.24
 var _camera_yaw := 0.0
 
 
@@ -205,16 +206,17 @@ func _create_player() -> void:
 
     _camera_pivot = Node3D.new()
     _camera_pivot.name = "CameraPivot"
-    _camera_pivot.position = Vector3(0.0, 0.45, 0.0)
+    _camera_pivot.position = Vector3(0.0, 1.0, 0.0)
     _player.add_child(_camera_pivot)
 
     _camera = Camera3D.new()
     _camera.name = "Camera3D"
-    _camera.position = Vector3(0.0, 1.6, 6.5)
+    _camera.position = Vector3(0.0, 1.5, CAMERA_DISTANCE)
     _camera.far = 100000.0
     _camera.current = true
     _camera_pivot.add_child(_camera)
-    # Camera looks along local -Z; pitch is set directly in the pivot's local frame.
+    # The camera sits above and behind the pivot, then looks down toward the player.
+    # Positive X rotation points its -Z view vector downward in Godot.
     _camera.rotation.x = _camera_pitch
 
     var flashlight := SpotLight3D.new()
@@ -245,9 +247,9 @@ func _unhandled_input(event: InputEvent) -> void:
     if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
         _camera_yaw -= event.relative.x * MOUSE_SENSITIVITY
         _camera_pitch = clampf(
-            _camera_pitch - event.relative.y * MOUSE_SENSITIVITY,
-            deg_to_rad(-75.0),
-            deg_to_rad(65.0)
+            _camera_pitch + event.relative.y * MOUSE_SENSITIVITY,
+            deg_to_rad(-35.0),
+            deg_to_rad(70.0)
         )
         _camera_pivot.rotation.y = _camera_yaw
         _camera.rotation.x = _camera_pitch
