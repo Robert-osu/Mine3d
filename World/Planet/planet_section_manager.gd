@@ -18,8 +18,7 @@ var next_section_request_id: int = 0
 
 # Установка результатов ограничена отдельным бюджетом главного потока.
 const MAX_SECTION_INSTALLS_PER_FRAME: int = 2
-var mesh_install_time_ms: float = 0.0
-var collision_install_time_ms: float = 0.0
+var geometry_install_time_ms: float = 0.0
 var installed_sections_last_frame: int = 0
 
 func _init(planet_node) -> void:
@@ -365,7 +364,7 @@ func apply_completed_section_data() -> void:
             result["vertices"],
             result["normals"]
         )
-        mesh_install_time_ms += float(Time.get_ticks_usec() - install_started_usec) / 1000.0
+        geometry_install_time_ms += float(Time.get_ticks_usec() - install_started_usec) / 1000.0
 
         installed_sections_last_frame += 1
         install_budget -= 1
@@ -442,6 +441,6 @@ func get_debug_stats() -> Dictionary:
         "worker_tasks": section_worker_task_ids.size(),
         "active_requests": active_section_requests.size(),
         "waiting_results": get_waiting_result_count(),
-        "geometry_install_ms_total": mesh_install_time_ms,
+        "geometry_install_ms_total": geometry_install_time_ms,
         "installed_last_frame": installed_sections_last_frame
     }
