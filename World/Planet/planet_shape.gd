@@ -23,7 +23,7 @@ static func create_context(planet_size: int, planet_radius: float) -> Dictionary
         "planet_radius": planet_radius,
         "minimum_radius_squared_twice": minimum_radius_twice * minimum_radius_twice,
         "maximum_radius_squared_twice": maximum_radius_twice * maximum_radius_twice,
-        "noise_cache": {},
+        "noise_cache": {"__cache_enabled": true},
         "cache_hits": 0,
         "cache_misses": 0
     }
@@ -226,8 +226,10 @@ static func _cached_lattice_value(
     seed: int, x: int, y: int, z: int,
     noise_cache: Dictionary
 ) -> float:
+    var cache_enabled: bool = noise_cache.has("__cache_enabled")
     var key := Vector4i(seed, x, y, z)
-    if noise_cache.has(key):
+    if cache_enabled and noise_cache.has(key):
+        noise_cache["__hits"] = int(noise_cache.get("__hits", 0)) + 1
         return float(noise_cache[key])
 
     var value: int = (
@@ -239,7 +241,9 @@ static func _cached_lattice_value(
     value = ((value ^ (value >> 13)) * 1274126177) & 0x7fffffff
     value = value ^ (value >> 16)
     var result := float(value) / 1073741823.5 - 1.0
-    noise_cache[key] = result
+    if cache_enabled:
+        noise_cache["__misses"] = int(noise_cache.get("__misses", 0)) + 1
+        noise_cache[key] = result
     return result
 
 
