@@ -206,14 +206,32 @@ static func _value_noise_3d(
     var ty := _fade(y - float(iy))
     var tz := _fade(z - float(iz))
 
-    var c000 := _cached_lattice_value(seed, ix, iy, iz, noise_cache)
-    var c100 := _cached_lattice_value(seed, ix + 1, iy, iz, noise_cache)
-    var c010 := _cached_lattice_value(seed, ix, iy + 1, iz, noise_cache)
-    var c110 := _cached_lattice_value(seed, ix + 1, iy + 1, iz, noise_cache)
-    var c001 := _cached_lattice_value(seed, ix, iy, iz + 1, noise_cache)
-    var c101 := _cached_lattice_value(seed, ix + 1, iy, iz + 1, noise_cache)
-    var c011 := _cached_lattice_value(seed, ix, iy + 1, iz + 1, noise_cache)
-    var c111 := _cached_lattice_value(seed, ix + 1, iy + 1, iz + 1, noise_cache)
+    var c000: float
+    var c100: float
+    var c010: float
+    var c110: float
+    var c001: float
+    var c101: float
+    var c011: float
+    var c111: float
+    if noise_cache.is_empty():
+        c000 = _lattice_value(seed, ix, iy, iz)
+        c100 = _lattice_value(seed, ix + 1, iy, iz)
+        c010 = _lattice_value(seed, ix, iy + 1, iz)
+        c110 = _lattice_value(seed, ix + 1, iy + 1, iz)
+        c001 = _lattice_value(seed, ix, iy, iz + 1)
+        c101 = _lattice_value(seed, ix + 1, iy, iz + 1)
+        c011 = _lattice_value(seed, ix, iy + 1, iz + 1)
+        c111 = _lattice_value(seed, ix + 1, iy + 1, iz + 1)
+    else:
+        c000 = _cached_lattice_value(seed, ix, iy, iz, noise_cache)
+        c100 = _cached_lattice_value(seed, ix + 1, iy, iz, noise_cache)
+        c010 = _cached_lattice_value(seed, ix, iy + 1, iz, noise_cache)
+        c110 = _cached_lattice_value(seed, ix + 1, iy + 1, iz, noise_cache)
+        c001 = _cached_lattice_value(seed, ix, iy, iz + 1, noise_cache)
+        c101 = _cached_lattice_value(seed, ix + 1, iy, iz + 1, noise_cache)
+        c011 = _cached_lattice_value(seed, ix, iy + 1, iz + 1, noise_cache)
+        c111 = _cached_lattice_value(seed, ix + 1, iy + 1, iz + 1, noise_cache)
 
     var x00 := lerpf(c000, c100, tx)
     var x10 := lerpf(c010, c110, tx)
@@ -228,9 +246,8 @@ static func _cached_lattice_value(
     seed: int, x: int, y: int, z: int,
     noise_cache: Dictionary
 ) -> float:
-    var cache_enabled: bool = noise_cache.has("__cache_enabled")
     var key := Vector4i(seed, x, y, z)
-    if cache_enabled and noise_cache.has(key):
+    if noise_cache.has(key):
         noise_cache["__hits"] = int(noise_cache.get("__hits", 0)) + 1
         return float(noise_cache[key])
 
@@ -243,10 +260,21 @@ static func _cached_lattice_value(
     value = ((value ^ (value >> 13)) * 1274126177) & 0x7fffffff
     value = value ^ (value >> 16)
     var result := float(value) / 1073741823.5 - 1.0
-    if cache_enabled:
-        noise_cache["__misses"] = int(noise_cache.get("__misses", 0)) + 1
-        noise_cache[key] = result
+    noise_cache["__misses"] = int(noise_cache.get("__misses", 0)) + 1
+    noise_cache[key] = result
     return result
+
+
+static func _lattice_value(seed: int, x: int, y: int, z: int) -> float:
+    var value: int = (
+        x * 374761393
+        + y * 668265263
+        + z * 2147483647
+        + seed * 1274126177
+    ) & 0x7fffffff
+    value = ((value ^ (value >> 13)) * 1274126177) & 0x7fffffff
+    value = value ^ (value >> 16)
+    return float(value) / 1073741823.5 - 1.0
 
 
 static func _fade(value: float) -> float:
