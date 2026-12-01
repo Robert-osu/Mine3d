@@ -103,7 +103,7 @@ func apply_block_destroyed(
 ) -> void:
 
 	if not current_planet.is_block_destroyed(cell):
-		current_planet.destroy_block(cell, true)
+		current_planet.destroy_block(cell)
 
 
 func apply_mining_result(
@@ -145,6 +145,15 @@ func reject_sequence(sequence: int) -> void:
 			pending_predictions.erase(prediction_key)
 
 
-func clear_predictions() -> void:
-	# Predictions never modify world state, so disconnect only clears the queue.
+func clear_predictions(current_planet: Planet = null) -> void:
+	# Отменяем локальные изменения, если соединение закрывается до ответа сервера.
+	if is_instance_valid(current_planet):
+		for prediction in pending_predictions.values():
+			var cell: Vector3i = prediction["cell"]
+			if (
+				cell != INVALID_MINED_CELL
+				and current_planet.is_block_destroyed(cell)
+			):
+				current_planet.restore_block(cell)
+
 	pending_predictions.clear()
