@@ -71,6 +71,7 @@ static func move_capsule(
         var fraction: float = 0.0
         var hit_fraction: float = -1.0
         var hit_normals: Array[Vector3] = []
+        var sweep_completed: bool = false
 
         # Conservative advancement: каждый шаг гарантированно не
         # перескакивает через ближайшую поверхность при заданной
@@ -89,6 +90,7 @@ static func move_capsule(
                 break
 
             if fraction >= 1.0:
+                sweep_completed = true
                 break
 
             var advance: float = separation / travel_bound
@@ -100,19 +102,17 @@ static func move_capsule(
             fraction = minf(1.0, fraction + advance * 0.9)
 
         if hit_fraction < 0.0:
-            # Проверка конечной точки закрывает редкий случай, когда
-            # лимит итераций достигнут до t=1.
-            var end_position: Vector3 = position + remaining
-            var end_up: Vector3 = (end_position - planet_center).normalized()
-            var end_normals: Array[Vector3] = []
-            var end_separation: float = _get_capsule_separation(
-                planet, end_position, end_up, cache, end_normals
-            )
-            if end_separation > 0.001:
-                position = end_position
+            if sweep_completed:
+                # Sweep проверил всю траекторию до t=1 без столкновения.
+                position += remaining
                 break
+
+            # Лимит итераций исчерпан до конца траектории.
+            # Конечная точка сама по себе не доказывает, что между
+            # текущей позицией и ней не было пересечения блока.
+            # Останавливаемся на последней проверенной безопасной позиции.
             hit_fraction = fraction
-            hit_normals = end_normals
+            hit_normals.clear()
 
         # Останавливаемся немного до поверхности, чтобы избежать
         # дрожания из-за погрешностей float.
