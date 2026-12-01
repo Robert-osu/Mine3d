@@ -221,7 +221,7 @@ No scheduler or terrain code has been changed as part of this audit.
 
 **Confirmed behavior:** mining remains block-based; only the rendered surface is smoothed in this first experiment. Existing block storage, persistent deltas, server authority, network protocol, and custom collision remain unchanged.
 
-**Next action:** run the standalone harness in `tools/transvoxel_prototype/` with the official v1.7x GDExtension on Godot 4.7.2. Verify runtime registration, actual padding values, visible mesh output, mined-cell rebuild, and timing. Then extend the harness with adjacent 8³ section/seam tests and benchmark the SDF conversion. Do not integrate into Mine3d runtime until these checks pass.
+**Next action:** run the standalone harness in `tools/transvoxel_prototype/` with the official v1.7x GDExtension on Godot 4.7.2. The harness now includes analytic SDF fixtures (plane, isolated cell, one-cell wall) and an adjacent-section shared-input-sample comparison using runtime-reported Transvoxel padding. Verify these checks locally, then add actual mesh-boundary comparison and an EDT converter benchmark against the bounded nearest-opposite baseline. Do not integrate into Mine3d runtime until the geometric seam tests and performance comparison pass.
 
 ## 10. Open decisions
 
@@ -298,19 +298,6 @@ Added an isolated Godot project under `tools/transvoxel_prototype/`:
 This is only the first API/visual smoke-test harness. It has not yet been run in the user's local Godot 4.7.2 environment. It does not yet prove adjacent 8³ section seam correctness, worker-thread safety, Mine3d material compatibility, or acceptable conversion performance. Mine3d runtime code and its existing mesher remain unchanged.
 
 
-### Large-world movement smoke test — scale 1000
-
-The standalone prototype scene now uses Mine3d's large-world dimensions:
-
-- planet_scale = 1000, CHUNK_SIZE = 32, PLANET_SIZE = 32000, PLANET_RADIUS = 14000, and BLOCK_SIZE = 1.
-- Planet center (16000, 16000, 16000), matching the current Mine3d coordinate convention.
-- Third-person CharacterBody3D player with WASD, mouse camera, jump, and gravity toward the planet center.
-- A 512×256 low-frequency displaced sphere mesh is used as a distant visual backdrop; a SphereShape3D is used as a collision proxy.
-- F3 prints position, altitude, speed, and FPS.
-
-**Important:** this is only a large-coordinate/player-movement smoke test. It does not yet stream voxel chunks, run Transvoxel for the near field, test 8³ section seams, or test mesh collision. The spherical collision proxy is not an acceptable final terrain collision solution. The purpose is to check the 14,000-unit radius, 32,000-unit world coordinates, camera, gravity, and basic movement before adding streamed near-field terrain.
-
-
 ### Follow-up research — current planet representation and SDF conversion (2026-12-01)
 
 #### Current planet representation confirmed from active branch
@@ -375,3 +362,17 @@ Research references:
 - Zylann solar-system planet demo: https://github.com/Zylann/solar_system_demo
 
 No Mine3d runtime code was changed as part of this follow-up research.
+
+
+### SDF test harness extension (2026-12-01)
+
+Added `tools/transvoxel_prototype/section_sdf_test.gd` and invoked it from the standalone scene after the visual smoke test.
+
+The added checks:
+- Verify signed values on a flat plane, including the expected half-cell boundary offset.
+- Verify sign orientation for an isolated solid voxel and a one-cell-thick wall.
+- Build two neighboring 8³ section buffers using the Transvoxel padding queried from the live mesher.
+- Generate SDF values from global integer coordinates and compare every shared input sample in the overlap region.
+- Call Transvoxel on both section buffers and report vertex counts.
+
+**Interpretation:** identical overlapping SDF samples are a necessary condition for deterministic section boundaries, but they do not prove that the generated meshes are crack-free. Actual boundary-vertex comparison, captured Mine3d occupancy input, EDT-vs-baseline benchmarking, and local Godot 4.7.2 execution remain outstanding. No Mine3d runtime code was changed.
