@@ -27,6 +27,7 @@ var _captured_source_size := 0
 var _captured_source_dimensions := Vector3i.ZERO
 var _captured_source_origin := Vector3i.ZERO
 var _captured_buffer_size := 0
+var _captured_minimum_padding := 1
 var _captured_section_origin := Vector3i.ZERO
 var _captured_section_size := 8
 var _captured_patch_sections_x := 1
@@ -98,6 +99,7 @@ func _load_capture() -> bool:
 	)
 	_captured_source_origin = config.get_value("capture", "source_origin", Vector3i.ZERO)
 	_captured_buffer_size = int(config.get_value("capture", "buffer_size", 0))
+	_captured_minimum_padding = int(config.get_value("capture", "minimum_padding", 1))
 	_captured_section_origin = config.get_value("capture", "section_origin", Vector3i.ZERO)
 	_captured_section_size = int(config.get_value("capture", "section_size", 8))
 	_captured_patch_sections_x = int(config.get_value("capture", "patch_sections_x", 1))
@@ -211,6 +213,12 @@ func _rebuild_captured_patch() -> void:
 		1
 	)
 	var sdf_usec := Time.get_ticks_usec() - sdf_started
+	var expected_section_count := _captured_patch_sections_x * _captured_patch_sections_y * _captured_patch_sections_z
+	if section_buffers.size() != expected_section_count:
+		push_error("Global SDF conversion returned %d section buffers; expected %d." % [
+			section_buffers.size(), expected_section_count
+		])
+		return
 	SECTION_SDF_TEST.validate_global_patch_buffers(
 		_captured_occupancy,
 		_captured_source_dimensions,
@@ -219,7 +227,7 @@ func _rebuild_captured_patch() -> void:
 		Vector3i(_captured_patch_sections_x, _captured_patch_sections_y, _captured_patch_sections_z),
 		_captured_section_size,
 		_captured_buffer_size,
-		1,
+		_captured_minimum_padding,
 		section_buffers
 	)
 	var meshing_usec := 0
