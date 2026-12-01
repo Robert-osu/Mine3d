@@ -46,7 +46,7 @@ The output reports:
 - occupancy, SDF conversion, and meshing times;
 - generated vertex and triangle counts.
 
-The visual demo still uses the bounded nearest-opposite-voxel search. On startup, `section_sdf_test.gd` runs analytic plane/isolated-cell/one-cell-wall checks, compares two adjacent 8³ section buffers using the runtime-reported padding, and compares generated vertices on their shared boundary. It also benchmarks the bounded converter against a separable three-pass squared Euclidean distance transform (EDT) on the same 24³ synthetic occupancy volume. Both outputs use the same radius-3 clamp and half-cell offset; the harness reports conversion times, speed ratio, maximum deviation, and mean deviation. The EDT is a benchmark candidate only and is not yet used by the visual demo.
+The visual demo still uses the bounded nearest-opposite-voxel search. On startup, `section_sdf_test.gd` runs analytic plane/isolated-cell/one-cell-wall checks, compares two adjacent 8³ section buffers using the runtime-reported padding, and compares generated vertices on their shared boundary. It compares the bounded converter against a separable three-pass squared Euclidean distance transform (EDT) on plane, convex/concave corners, one-cell wall, narrow tunnel, cave/overhang, mined-cell, and irregular-sphere fixtures at 16³, then repeats the sphere case at 32³. Both outputs use the same radius-3 clamp and half-cell offset; the harness reports conversion times, speed ratio, maximum deviation, and mean deviation per fixture. The EDT is a benchmark candidate only and is not yet used by the visual demo.
 
 ## Current scope and limitations
 
@@ -57,4 +57,4 @@ The visual demo still uses the bounded nearest-opposite-voxel search. On startup
 - Startup compares both the overlapping SDF samples and the generated vertices on the shared section plane. This is a geometric boundary check for the deterministic fixture, not yet a proof for captured Mine3d terrain or all topologies.
 - Section occupancy is currently synthetic and deterministic, not captured from Mine3d's authoritative block store.
 - The visual demo still uses the bounded nearest-opposite search. The EDT implementation currently exists only in the startup benchmark; it must not be selected until the user has run the benchmark and its timing/deviation results have been reviewed.
-- The benchmark uses a synthetic 24³ field and is an initial comparison, not a full allocation/memory profile or representative production workload. Captured Mine3d occupancy input and broader topology fixtures remain outstanding.
+- The expanded benchmark covers several synthetic topologies and a 32³ scaling case, but is not a full allocation/memory profile or representative production workload. Captured Mine3d occupancy input and actual section-sized halo/crop measurements remain outstanding.
