@@ -1,8 +1,8 @@
 [gd_scene format=3 uid="uid://c8a66f0y13ta6"]
 
-[ext_resource type="Script" uid="uid://bjk4vur5hjyq8" path="res://planet.gd" id="1_ig7tw"]
-[ext_resource type="Script" uid="uid://cnqi4mrejmd3k" path="res://player.gd" id="2_0xm2m"]
-[ext_resource type="Script" uid="uid://buag3ht3q183o" path="res://debug_panel.gd" id="3_h2yge"]
+[ext_resource type="Script" uid="uid://bjk4vur5hjyq8" path="res://World/Planet/planet.gd" id="1_ig7tw"]
+[ext_resource type="Script" uid="uid://cnqi4mrejmd3k" path="res://Player/player.gd" id="2_0xm2m"]
+[ext_resource type="Script" uid="uid://buag3ht3q183o" path="res://UI/debug_panel.gd" id="3_h2yge"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_38sbo"]
 radius = 0.35

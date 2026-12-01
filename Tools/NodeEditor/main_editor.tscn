@@ -1,7 +1,7 @@
 [gd_scene format=3 uid="uid://clmcdocutm02t"]
 
-[ext_resource type="Script" uid="uid://bskjukolgrsow" path="res://main_editor.gd" id="1_up0xs"]
-[ext_resource type="Texture2D" uid="uid://b3wwlx57ql0fk" path="res://icon_add_node.tres" id="2_xyjpv"]
+[ext_resource type="Script" uid="uid://bskjukolgrsow" path="res://Tools/NodeEditor/main_editor.gd" id="1_up0xs"]
+[ext_resource type="Texture2D" uid="uid://b3wwlx57ql0fk" path="res://Tools/NodeEditor/Assets/icon_add_node.tres" id="2_xyjpv"]
 
 [node name="MainEditor" type="Control" unique_id=1945972650]
 layout_mode = 3

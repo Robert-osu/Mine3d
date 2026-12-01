@@ -3,7 +3,7 @@ extends RefCounted
 # Управляет очередью фоновой перестройки секций и результатами WorkerThreadPool.
 # Создание Mesh/Collision и изменение SceneTree остаются в Planet на главном потоке.
 const SECTION_SNAPSHOT_SIZE: int = 10
-const SECTION_MESHER = preload("res://planet_section_mesher.gd")
+const SECTION_MESHER = preload("res://World/Planet/planet_section_mesher.gd")
 
 var planet
 

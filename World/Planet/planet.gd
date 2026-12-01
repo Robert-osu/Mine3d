@@ -62,7 +62,7 @@ var chunks: Dictionary = {}
 # Глобальное хранилище изменений.
 # Ключ — глобальная координата секции.
 # Значение — PackedByteArray из 512 элементов.
-const PlanetBlockStoreScript = preload("res://planet_block_store.gd")
+const PlanetBlockStoreScript = preload("res://World/Planet/planet_block_store.gd")
 var block_store = PlanetBlockStoreScript.new()
 
 var terrain_material: StandardMaterial3D
@@ -83,11 +83,11 @@ var next_request_id: int = 0
 # SECTION AND GEOMETRY HELPERS
 # -----------------------------------------------------------------------------
 
-const SECTION_GEOMETRY = preload("res://planet_section_geometry.gd")
-const COORDINATES = preload("res://planet_coordinates.gd")
+const SECTION_GEOMETRY = preload("res://World/Planet/planet_section_geometry.gd")
+const COORDINATES = preload("res://World/Planet/planet_coordinates.gd")
 
-const CHUNK_MANAGER_SCRIPT = preload("res://planet_chunk_manager.gd")
-const SECTION_MANAGER_SCRIPT = preload("res://planet_section_manager.gd")
+const CHUNK_MANAGER_SCRIPT = preload("res://World/Planet/planet_chunk_manager.gd")
+const SECTION_MANAGER_SCRIPT = preload("res://World/Planet/planet_section_manager.gd")
 var chunk_manager
 var section_manager
 
