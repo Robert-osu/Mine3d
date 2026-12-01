@@ -7,6 +7,7 @@ var planet
 
 var streaming_source_cache: Dictionary = {}
 var streaming_centers: Array[Vector3i] = []
+var streaming_source_positions: Array[Vector3] = []
 var streaming_required_chunks: Dictionary = {}
 var chunk_priority_cache: Dictionary = {}
 var last_center_chunk := Vector3i(-999999, -999999, -999999)
@@ -19,6 +20,7 @@ func _init(planet_node) -> void:
 func reset() -> void:
     streaming_source_cache.clear()
     streaming_centers.clear()
+    streaming_source_positions.clear()
     streaming_required_chunks.clear()
     chunk_priority_cache.clear()
     last_center_chunk = Vector3i(-999999, -999999, -999999)
@@ -29,6 +31,7 @@ func update_streaming_sources(sources: Dictionary) -> void:
     # ID обязателен: он позволяет обнаруживать добавление и удаление игроков.
     var next_source_cache: Dictionary = {}
     var next_centers: Array[Vector3i] = []
+    var next_source_positions: Array[Vector3] = []
 
     for source_id in sources:
         var world_position: Variant = sources[source_id]
@@ -67,6 +70,7 @@ func update_streaming_sources(sources: Dictionary) -> void:
             "above": above_chunks
         }
         next_centers.append(center_chunk)
+        next_source_positions.append(local_position)
 
     # Перестраиваем области только при добавлении/удалении источника
     # или изменении его центрального/воздушных чанков.
@@ -91,6 +95,7 @@ func update_streaming_sources(sources: Dictionary) -> void:
                 break
 
     streaming_centers = next_centers
+    streaming_source_positions = next_source_positions
 
     # Сохраняем поле для отладочной статистики.
     if streaming_centers.is_empty():
@@ -219,6 +224,21 @@ func unload_chunk(key: Vector3i) -> void:
     planet.chunk_queue.erase(key)
     planet.active_chunk_requests.erase(key)
     chunk_priority_cache.erase(key)
+
+
+func section_priority_distance(chunk_key: Vector3i, section_key: Vector3i) -> float:
+    var section_center := Vector3(
+        chunk_key * planet.CHUNK_SIZE
+        + section_key * planet.SECTION_SIZE
+    ) + Vector3.ONE * (planet.SECTION_SIZE * 0.5)
+
+    var best_distance_squared: float = INF
+    for source_position in streaming_source_positions:
+        best_distance_squared = minf(
+            best_distance_squared,
+            section_center.distance_squared_to(source_position)
+        )
+    return best_distance_squared
 
 
 func chunk_priority_distance(key: Vector3i) -> int:
