@@ -221,35 +221,35 @@ func _rebuild_captured_patch() -> void:
 					float(tile_z * _captured_section_size)
 				)
 				for surface_index in range(section_mesh.get_surface_count()):
-				var source_arrays: Array = section_mesh.surface_get_arrays(surface_index)
-				var arrays: Array = []
-				arrays.resize(Mesh.ARRAY_MAX)
-				# Copy only standard mesh attributes. VoxelMesherTransvoxel may expose
-				# custom channels with format metadata that cannot be inferred when
-				# rebuilding a combined ArrayMesh through add_surface_from_arrays().
-				for array_index in [
-					Mesh.ARRAY_VERTEX,
-					Mesh.ARRAY_NORMAL,
-					Mesh.ARRAY_TANGENT,
-					Mesh.ARRAY_COLOR,
-					Mesh.ARRAY_TEX_UV,
-					Mesh.ARRAY_TEX_UV2,
-					Mesh.ARRAY_BONES,
-					Mesh.ARRAY_WEIGHTS,
-					Mesh.ARRAY_INDEX
-				]:
-					arrays[array_index] = source_arrays[array_index]
+					var source_arrays: Array = section_mesh.surface_get_arrays(surface_index)
+					var arrays: Array = []
+					arrays.resize(Mesh.ARRAY_MAX)
+					# Copy only standard mesh attributes. VoxelMesherTransvoxel may expose
+					# custom channels with format metadata that cannot be inferred when
+					# rebuilding a combined ArrayMesh through add_surface_from_arrays().
+					for array_index in [
+						Mesh.ARRAY_VERTEX,
+						Mesh.ARRAY_NORMAL,
+						Mesh.ARRAY_TANGENT,
+						Mesh.ARRAY_COLOR,
+						Mesh.ARRAY_TEX_UV,
+						Mesh.ARRAY_TEX_UV2,
+						Mesh.ARRAY_BONES,
+						Mesh.ARRAY_WEIGHTS,
+						Mesh.ARRAY_INDEX
+					]:
+						arrays[array_index] = source_arrays[array_index]
 
-				var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-				for vertex_index in range(vertices.size()):
-					vertices[vertex_index] += offset
-				arrays[Mesh.ARRAY_VERTEX] = vertices
-				combined_mesh.add_surface_from_arrays(
-					section_mesh.surface_get_primitive_type(surface_index), arrays
-				)
-				total_vertices += vertices.size()
-				var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-				total_triangles += int(indices.size() / 3)
+					var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+					for vertex_index in range(vertices.size()):
+						vertices[vertex_index] += offset
+					arrays[Mesh.ARRAY_VERTEX] = vertices
+					combined_mesh.add_surface_from_arrays(
+						section_mesh.surface_get_primitive_type(surface_index), arrays
+					)
+					total_vertices += vertices.size()
+					var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+					total_triangles += int(indices.size() / 3)
 
 	_mesh_instance.mesh = combined_mesh
 	if total_vertices == 0:
@@ -263,7 +263,6 @@ func _rebuild_captured_patch() -> void:
 		float(sdf_usec) / 1000.0, float(meshing_usec) / 1000.0,
 		total_vertices, total_triangles
 	])
-
 
 func _mesh_counts(mesh: Mesh) -> Vector2i:
 	var vertex_count := 0
