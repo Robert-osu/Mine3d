@@ -524,6 +524,9 @@ func _simulate_server_player(
 			settings.mining_distance,
 			world_network
 		)
+		if mined_cell != INVALID_MINED_CELL:
+			receive_block_destroyed.rpc(mined_cell)
+
 		mining_result.rpc_id(
 			server_player.peer_id,
 			sequence,
