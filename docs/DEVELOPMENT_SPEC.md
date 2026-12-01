@@ -393,3 +393,29 @@ The user ran the initial EDT comparison on Godot 4.7.2 and reported:
 This is strong evidence that the separable EDT is the preferred candidate over the current brute-force baseline for further prototype testing. It is not yet a production decision: the initial result covers one synthetic field and does not measure allocations, memory, real section halos, or captured Mine3d terrain.
 
 The startup benchmark has been expanded to compare both converters on 16³ fixtures for a plane, convex corner, concave corner, one-cell wall, narrow tunnel, cave/overhang, mined cell, and irregular sphere, plus a 32³ irregular-sphere scaling case. Both methods use the same radius-3 cutoff and half-cell offset. Review all user-run timings and deviations before proceeding to captured Mine3d occupancy and realistic section-halo measurements. No runtime terrain code has been changed.
+
+### Expanded EDT benchmark result and realistic section halo (2026-12-01)
+
+The user ran the expanded Godot 4.7.2 harness and reported:
+
+| Fixture | Bounded baseline | EDT | Speedup | Max / mean deviation |
+|---|---:|---:|---:|---:|
+| Sphere 16³ | 446.751 ms | 18.891 ms | 23.65× | 0 / 0 |
+| Plane 16³ | 488.727 ms | 20.725 ms | 23.58× | 0 / 0 |
+| Convex corner 16³ | 555.578 ms | 19.030 ms | 29.19× | 0 / 0 |
+| Concave corner 16³ | 485.483 ms | 18.008 ms | 26.96× | 0 / 0 |
+| One-cell wall 16³ | 467.861 ms | 19.397 ms | 24.12× | 0 / 0 |
+| Narrow tunnel 16³ | 514.299 ms | 18.322 ms | 28.07× | 0 / 0 |
+| Cave and overhang 16³ | 469.146 ms | 19.911 ms | 23.56× | 0 / 0 |
+| Mined cell 16³ | 454.998 ms | 19.423 ms | 23.43× | 0 / 0 |
+| Sphere 32³ | 4297.097 ms | 147.491 ms | 29.13× | 0 / 0 |
+
+All analytic sign fixtures passed. The adjacent-section test reported 363 shared SDF input samples with zero mismatches and matching generated seam vertices (4/4 in each direction, no missing vertices).
+
+This supports selecting the separable EDT over the bounded brute-force search for further prototype work. It remains a prototype result: timings are from GDScript and synthetic fields, and do not yet establish production memory/allocation cost or full Mine3d integration performance.
+
+The seam harness has now been extended to model the real input footprint: it creates a 17³ occupancy source for each 8³ section (11³ Transvoxel input plus a radius-3 occupancy halo on every side), computes the two EDT fields over that source volume, and crops the central 11³ SDF region into the VoxelBuffer. This avoids computing distances at the edge of an undersized 11³ source and then silently treating missing neighbors as empty. Both neighboring sections derive occupancy from the same deterministic global-coordinate function.
+
+**Pending user run:** verify that the 17³-to-11³ halo/crop implementation still yields 363 shared samples with zero mismatches and identical seam vertices. The code change has not yet been run locally by the assistant. The visual prototype still uses its previous bounded converter and Mine3d's runtime planet remains unchanged; therefore no visual change to the user's planet is expected at this stage.
+
+Next after the halo test passes: export or otherwise feed an authoritative Mine3d occupancy sample into the isolated prototype, then measure conversion time and memory on actual section-sized data. Do not integrate the addon or replace the production mesher until this is validated.
