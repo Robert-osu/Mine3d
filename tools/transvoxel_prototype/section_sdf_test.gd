@@ -258,6 +258,76 @@ static func build_captured_patch_buffers(
 	return buffers
 
 
+# Cross-check selected sections against the original independent 17³ EDT path.
+# This catches rectangular indexing, global-origin, and crop-offset mistakes.
+static func validate_global_patch_buffers(
+	occupancy: PackedByteArray,
+	dimensions: Vector3i,
+	source_origin: Vector3i,
+	patch_origin: Vector3i,
+	section_counts: Vector3i,
+	section_size: int,
+	buffer_size: int,
+	minimum_padding: int,
+	global_buffers: Array
+) -> bool:
+	var checks: Array[Vector3i] = [
+		Vector3i.ZERO,
+		Vector3i(section_counts.x / 2, section_counts.y / 2, section_counts.z / 2),
+		Vector3i(section_counts.x - 1, section_counts.y - 1, section_counts.z - 1),
+		Vector3i(section_counts.x / 2, 0, 0),
+		Vector3i(section_counts.x / 2, section_counts.y - 1, section_counts.z - 1),
+		Vector3i(section_counts.x - 1, section_counts.y / 2, section_counts.z / 2)
+	]
+	var seen := {}
+	var checked_sections := 0
+	var compared_samples := 0
+	var mismatches := 0
+	var independent_source_size := buffer_size + SDF_SEARCH_RADIUS * 2
+	for tile in checks:
+		var tile_key := "%d:%d:%d" % [tile.x, tile.y, tile.z]
+		if seen.has(tile_key):
+			continue
+		seen[tile_key] = true
+		var tile_index := (tile.z * section_counts.y + tile.y) * section_counts.x + tile.x
+		if tile_index < 0 or tile_index >= global_buffers.size():
+			push_error("Global SDF validation selected a missing section buffer.")
+			return false
+		var section_origin := patch_origin + tile * section_size
+		var independent_origin := section_origin - Vector3i.ONE * (minimum_padding + SDF_SEARCH_RADIUS)
+		var independent_occupancy := PackedByteArray()
+		independent_occupancy.resize(independent_source_size * independent_source_size * independent_source_size)
+		for z in range(independent_source_size):
+			for y in range(independent_source_size):
+				for x in range(independent_source_size):
+					var global_cell := independent_origin + Vector3i(x, y, z)
+					var local := global_cell - source_origin
+					var global_index := _volume_index_rect(local.x, local.y, local.z, dimensions)
+					var local_index := _volume_index(x, y, z, independent_source_size)
+					independent_occupancy[local_index] = occupancy[global_index]
+		var independent_buffer: Object = build_captured_section_buffer(
+			independent_occupancy, independent_source_size, buffer_size
+		)
+		var global_buffer: Object = global_buffers[tile_index]
+		for z in range(buffer_size):
+			for y in range(buffer_size):
+				for x in range(buffer_size):
+					var expected := float(independent_buffer.call("get_voxel_f", x, y, z, CHANNEL_SDF))
+					var actual := float(global_buffer.call("get_voxel_f", x, y, z, CHANNEL_SDF))
+					compared_samples += 1
+					if absf(expected - actual) > 0.000001:
+						mismatches += 1
+		checked_sections += 1
+	print("Global vs independent EDT | sections=%d | samples=%d | mismatches=%d" % [
+		checked_sections, compared_samples, mismatches
+	])
+	if mismatches != 0:
+		push_error("Global SDF differs from independent per-section EDT.")
+		return false
+	print("PASS global SDF matches independent per-section EDT")
+	return true
+
+
 static func _edt_squared_distance_rect(
 	occupancy: PackedByteArray,
 	dimensions: Vector3i,
