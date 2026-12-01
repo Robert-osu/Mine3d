@@ -4,13 +4,14 @@ const EXTENSION_PATH := "res://tools/transvoxel_prototype/addons/zylann.voxel/vo
 const OUTPUT_DATA_PATH := "res://tools/transvoxel_prototype/captured_section.bin"
 const OUTPUT_CONFIG_PATH := "res://tools/transvoxel_prototype/captured_section.cfg"
 const SDF_RADIUS := 3
+const PATCH_SECTIONS := 8
 
 
 func _initialize() -> void:
-	call_deferred("_capture_planet_section")
+	call_deferred("_capture_planet_patch")
 
 
-func _capture_planet_section() -> void:
+func _capture_planet_patch() -> void:
 	var main_scene_path := str(ProjectSettings.get_setting("application/run/main_scene"))
 	var packed_scene := load(main_scene_path) as PackedScene
 	if packed_scene == null:
@@ -55,34 +56,40 @@ func _capture_planet_section() -> void:
 	var buffer_size := section_size + minimum_padding + maximum_padding
 	var source_size := buffer_size + SDF_RADIUS * 2
 
-	# Capture one section on the +X surface. The occupancy queries go through
-	# Planet.is_solid(), so the sample uses the same sphere and destroyed-cell
-	# store as the live game rather than a second copy of the planet formula.
+	# Keep the radial (+X) section fixed and expand in both tangent axes.
+	# The center tile is aligned with the original single-section capture.
 	var center: Vector3 = planet.get_planet_center()
 	var target_cell := Vector3i(
 		floori(center.x + float(planet.RADIUS) - 1.0),
 		floori(center.y),
 		floori(center.z)
 	)
-	var section_origin := Vector3i(
+	var center_section := Vector3i(
 		floori(float(target_cell.x) / section_size) * section_size,
 		floori(float(target_cell.y) / section_size) * section_size,
 		floori(float(target_cell.z) / section_size) * section_size
 	)
-	var source_origin := section_origin - Vector3i.ONE * (minimum_padding + SDF_RADIUS)
-
+	var patch_origin := center_section - Vector3i(0, PATCH_SECTIONS / 2 * section_size, PATCH_SECTIONS / 2 * section_size)
+	var tile_volume := source_size * source_size * source_size
 	var occupancy := PackedByteArray()
-	occupancy.resize(source_size * source_size * source_size)
+	occupancy.resize(tile_volume * PATCH_SECTIONS * PATCH_SECTIONS)
 	var solid_count := 0
-	for z in range(source_size):
-		for y in range(source_size):
-			for x in range(source_size):
-				var global_cell := source_origin + Vector3i(x, y, z)
-				var solid := planet.is_solid(global_cell.x, global_cell.y, global_cell.z)
-				var index := x + y * source_size + z * source_size * source_size
-				occupancy[index] = 1 if solid else 0
-				if solid:
-					solid_count += 1
+
+	for tile_z in range(PATCH_SECTIONS):
+		for tile_y in range(PATCH_SECTIONS):
+			var section_origin := patch_origin + Vector3i(0, tile_y * section_size, tile_z * section_size)
+			var source_origin := section_origin - Vector3i(minimum_padding + SDF_RADIUS, minimum_padding + SDF_RADIUS, minimum_padding + SDF_RADIUS)
+			var tile_index := tile_z * PATCH_SECTIONS + tile_y
+			var tile_offset := tile_index * tile_volume
+			for z in range(source_size):
+				for y in range(source_size):
+					for x in range(source_size):
+						var global_cell := source_origin + Vector3i(x, y, z)
+						var solid := planet.is_solid(global_cell.x, global_cell.y, global_cell.z)
+						var index := tile_offset + x + y * source_size + z * source_size * source_size
+						occupancy[index] = 1 if solid else 0
+						if solid:
+							solid_count += 1
 
 	var data_file := FileAccess.open(OUTPUT_DATA_PATH, FileAccess.WRITE)
 	if data_file == null:
@@ -93,9 +100,11 @@ func _capture_planet_section() -> void:
 	data_file.close()
 
 	var config := ConfigFile.new()
-	config.set_value("capture", "section_origin", section_origin)
-	config.set_value("capture", "source_origin", source_origin)
+	config.set_value("capture", "section_origin", patch_origin)
+	config.set_value("capture", "center_section_origin", center_section)
 	config.set_value("capture", "section_size", section_size)
+	config.set_value("capture", "patch_sections", PATCH_SECTIONS)
+	config.set_value("capture", "patch_size", PATCH_SECTIONS * section_size)
 	config.set_value("capture", "buffer_size", buffer_size)
 	config.set_value("capture", "source_size", source_size)
 	config.set_value("capture", "sdf_radius", SDF_RADIUS)
@@ -109,13 +118,18 @@ func _capture_planet_section() -> void:
 		quit(1)
 		return
 
-	print("--- Mine3d occupancy capture ---")
+	print("--- Mine3d tangent patch capture ---")
 	print("Planet | size=%d | radius=%.1f" % [int(planet.SIZE), float(planet.RADIUS)])
-	print("Section origin | %s | section=%d³" % [str(section_origin), section_size])
-	print("Transvoxel padding | minimum=%d maximum=%d" % [minimum_padding, maximum_padding])
-	print("Occupancy source | %d³ | SDF halo=%d | solid samples=%d/%d" % [
-		source_size, SDF_RADIUS, solid_count, occupancy.size()
+	print("Patch origin | %s | %dx%d sections | patch=%dx%d blocks" % [
+		str(patch_origin), PATCH_SECTIONS, PATCH_SECTIONS,
+		PATCH_SECTIONS * section_size, PATCH_SECTIONS * section_size
 	])
+	print("Center section | %s" % str(center_section))
+	print("Transvoxel padding | minimum=%d maximum=%d" % [minimum_padding, maximum_padding])
+	print("Per-section occupancy | %d³ | SDF halo=%d | total sections=%d" % [
+		source_size, SDF_RADIUS, PATCH_SECTIONS * PATCH_SECTIONS
+	])
+	print("Solid samples | %d/%d" % [solid_count, occupancy.size()])
 	print("Wrote " + OUTPUT_DATA_PATH)
 	print("Run: godot --path tools/transvoxel_prototype")
 	quit()
