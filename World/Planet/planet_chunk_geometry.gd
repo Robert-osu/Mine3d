@@ -25,6 +25,8 @@ static func build_visible_sections(
     occupancy.resize(snap_volume)
 
     var chunk_origin := key * chunk_size
+    # Private radius thresholds and noise cache for this worker task.
+    var shape_context := PLANET_SHAPE.create_context(planet_size, planet_radius)
 
     # Сэмплируем ту же функцию занятости, что и Planet.is_solid().
     # Worker получает неизменяемые параметры планеты и снимок разрушений.
@@ -37,13 +39,12 @@ static func build_visible_sections(
             for x in range(-1, chunk_size + 1):
                 var gx := chunk_origin.x + x
 
-                if not PLANET_SHAPE.is_solid(
+                if not PLANET_SHAPE.is_solid_cached(
                     gx,
                     gy,
                     gz,
-                    planet_size,
-                    planet_radius,
-                    delta_snapshot
+                    delta_snapshot,
+                    shape_context
                 ):
                     continue
 
