@@ -580,7 +580,7 @@ func _on_server_disconnected() -> void:
 
 
 func _cleanup_client_connection() -> void:
-	# Сначала возвращаем локально предсказанные блоки, пока Planet ещё доступна.
+	# Очищаем ожидающие запросы добычи при разрыве соединения.
 	_rollback_pending_mining_predictions()
 
 	pending_inputs.clear()
