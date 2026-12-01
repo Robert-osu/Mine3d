@@ -77,7 +77,7 @@ class_name GameSettings
 @export_group("Flashlight")
 @export var flashlight_range: float = 24.0
 @export var flashlight_angle: float = 55.0
-@export var flashlight_energy: float = 7.0
+@export var flashlight_energy: float = 2.5
 
 # ============================================================
 # NETWORK
