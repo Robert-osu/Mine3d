@@ -600,3 +600,10 @@ The initial runtime optimization preserves the terrain formula and exact occupan
 Do not increase worker concurrency yet. First run the regression harness and compare real startup/chunk-generation timings on the target machine. Dictionary lookup overhead may outweigh saved hash calculations on some hardware; retain this cache only if the exact-output test passes and measured chunk generation improves. Record cache hit rate and end-to-end load time before deciding whether further scheduler changes are warranted.
 
 The shape algorithm version remains unchanged because the cached path is intended to produce exactly the same occupancy as the uncached path.
+
+
+### Section visual streaming and main-thread installation budget (2026-12-01)
+
+The section pipeline now prioritizes queued rebuilds by the nearest active streaming center and sorts initial section installation within a chunk by distance to the active source. Completed worker results are retained in the result queue and installed at most two per frame, rather than draining every result in one frame. This caps one source of main-thread spikes while preserving completed work for subsequent frames.
+
+Runtime debug statistics now include the number of section installs in the last frame and cumulative main-thread geometry installation time. Collision creation is still part of the existing section installation operation at this checkpoint; the separate collision queue, collision-readiness gate, and view-direction weighting remain follow-up work. Do not treat this checkpoint as completion of the full visual/collision split.
