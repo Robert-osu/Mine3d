@@ -382,18 +382,13 @@ func _process_pending_initial_sections() -> void:
         var section_keys: Array = chunk_data["pending_section_keys"]
         var section_build_data: Dictionary = chunk_data["pending_section_data"]
 
-        # Сортируем секции внутри чанка по расстоянию до активных источников.
+        # Сначала устанавливаем секции, ближайшие к точным позициям источников.
         if int(chunk_data.get("section_build_cursor", 0)) == 0:
             section_keys.sort_custom(func(a: Vector3i, b: Vector3i) -> bool:
-                var center_a := Vector3(a) + Vector3.ONE * 0.5
-                var center_b := Vector3(b) + Vector3.ONE * 0.5
-                var best_a: float = INF
-                var best_b: float = INF
-                for source_center in chunk_manager.streaming_centers:
-                    var source_local := Vector3(source_center * CHUNK_SIZE)
-                    best_a = minf(best_a, (source_local - center_a * SECTION_SIZE - Vector3(key * CHUNK_SIZE)).length_squared())
-                    best_b = minf(best_b, (source_local - center_b * SECTION_SIZE - Vector3(key * CHUNK_SIZE)).length_squared())
-                return best_a < best_b
+                return (
+                    chunk_manager.section_priority_distance(key, a)
+                    < chunk_manager.section_priority_distance(key, b)
+                )
             )
 
         var cursor: int = int(chunk_data["section_build_cursor"])
@@ -988,10 +983,10 @@ Queued sections: %d
 Section worker tasks: %d
 Active section requests: %d
 Waiting section results: %d
+Built in workers / awaiting display: %d
 Installed this frame: %d
 
-Mesh install total: %.2f ms
-Collision install total: %.2f ms
+Geometry install total (mesh + collision): %.2f ms
 
 Temporary sections: %d
 """ % [
@@ -1001,10 +996,10 @@ Temporary sections: %d
         section_stats["worker_tasks"],
         section_stats["active_requests"],
         section_stats["waiting_results"],
+        section_stats["waiting_results"],
         section_stats["installed_last_frame"],
 
-        section_stats["mesh_install_ms_total"],
-        section_stats["collision_install_ms_total"],
+        section_stats["geometry_install_ms_total"],
 
         temporary_sections
     ]
