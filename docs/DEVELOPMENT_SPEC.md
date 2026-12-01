@@ -585,3 +585,18 @@ godot --headless --path . --script res://tools/planet_shape_occupancy_test.gd
 Then launch the game and check: spawn placement, running across broad slopes, mining raised and lowered terrain, falling into excavated areas, chunk streaming around the full surface, and reconnecting/reloading around mined sections. Record startup/chunk-generation timings because the noise function adds work only in the narrow surface band but has not yet been benchmarked on the target machine.
 
 This is the first playable terrain-shape checkpoint, not a claim that the user's Godot runtime tests have already passed. Transvoxel remains a separate visual-meshing prototype; production voxel faces still render the same authoritative deformed occupancy.
+
+
+### Procedural terrain occupancy sampling optimization (2026-12-01)
+
+The initial runtime optimization preserves the terrain formula and exact occupancy output:
+
+- Each initial chunk worker creates a private PlanetShape sampling context. The context precomputes inner/outer radial rejection thresholds once per chunk rather than for every voxel.
+- Smooth value-noise lattice values are cached by the exact integer key (seed, x, y, z). Neighboring voxel samples reuse identical lattice values; no interpolation, quantization, seed, amplitude, or terrain detail is changed.
+- The cache is owned by one worker task and is never shared across threads, so no mutex or cross-thread mutable state is introduced.
+- The ordinary Planet.is_solid() path remains available and uses the same uncached exact formula. Chunk workers use the cached equivalent.
+- The shape regression harness compares every cached occupancy result against the uncached calculation for a complete 34³ chunk sample and reports cache hit/miss counts and timings.
+
+Do not increase worker concurrency yet. First run the regression harness and compare real startup/chunk-generation timings on the target machine. Dictionary lookup overhead may outweigh saved hash calculations on some hardware; retain this cache only if the exact-output test passes and measured chunk generation improves. Record cache hit rate and end-to-end load time before deciding whether further scheduler changes are warranted.
+
+The shape algorithm version remains unchanged because the cached path is intended to produce exactly the same occupancy as the uncached path.
