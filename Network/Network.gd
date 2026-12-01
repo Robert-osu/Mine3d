@@ -1,5 +1,6 @@
 
 extends Node
+class_name Network
 
 const BOT_MANAGER_SCRIPT = preload("res://Network/Modules/BotManager.gd")
 const MOVEMENT_SIMULATOR_SCRIPT = preload("res://Network/Modules/MovementSimulator.gd")

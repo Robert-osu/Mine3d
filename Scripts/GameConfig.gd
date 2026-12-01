@@ -1,5 +1,6 @@
 
 extends Node
+class_name GameConfig
 
 const SETTINGS = preload(
     "res://Settings/GameSettings.tres"
