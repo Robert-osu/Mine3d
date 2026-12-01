@@ -72,20 +72,59 @@ static func _test_adjacent_sections(mesher: Object) -> void:
 	var right_mesh: Mesh = mesher.call("build_mesh", right_buffer, [])
 	var left_vertices := _vertex_count(left_mesh)
 	var right_vertices := _vertex_count(right_mesh)
+
+	# VoxelMesher removes the input padding from output vertex coordinates.
+	# Therefore the shared section face is x=SECTION_SIZE in the left mesh
+	# and x=0 in the right mesh. Compare the actual generated seam vertices,
+	# not merely the overlapping SDF input samples.
+	var left_seam := _collect_seam_vertices(left_mesh, float(SECTION_SIZE))
+	var right_seam := _collect_seam_vertices(right_mesh, 0.0)
+	var seam_missing := 0
+	for key in left_seam:
+		if not right_seam.has(key):
+			seam_missing += 1
+	var right_only := 0
+	for key in right_seam:
+		if not left_seam.has(key):
+			right_only += 1
+
 	print(
 		"Section buffers | size=%d³ | padding=%d/%d | shared samples=%d | mismatches=%d"
 		% [buffer_size, minimum_padding, maximum_padding, compared, mismatches]
 	)
 	print(
-		"Section meshes | left vertices=%d | right vertices=%d"
-		% [left_vertices, right_vertices]
+		"Section meshes | left vertices=%d | right vertices=%d | seam vertices=%d/%d | missing=%d/%d"
+		% [left_vertices, right_vertices, left_seam.size(), right_seam.size(), seam_missing, right_only]
 	)
 	if mismatches != 0:
 		push_error("Adjacent section SDF samples differ in their shared input region.")
 	elif left_vertices == 0 or right_vertices == 0:
 		push_error("Adjacent section mesher smoke test returned an empty mesh.")
+	elif left_seam.is_empty() or right_seam.is_empty():
+		push_error("No vertices were generated on the shared section plane; inspect mesh bounds and fixture.")
+	elif seam_missing != 0 or right_only != 0:
+		push_error("Adjacent section boundary vertices do not match.")
 	else:
-		print("PASS adjacent section shared SDF samples and mesher smoke test")
+		print("PASS adjacent section SDF samples and generated boundary vertices")
+
+
+static func _collect_seam_vertices(mesh: Mesh, plane_x: float) -> Dictionary:
+	var result := {}
+	if mesh == null:
+		return result
+
+	const POSITION_EPSILON := 0.0001
+	const QUANTIZATION := 10000.0
+	for surface_index in range(mesh.get_surface_count()):
+		var arrays: Array = mesh.surface_get_arrays(surface_index)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		for vertex in vertices:
+			if absf(vertex.x - plane_x) > POSITION_EPSILON:
+				continue
+			var y := roundi(vertex.y * QUANTIZATION)
+			var z := roundi(vertex.z * QUANTIZATION)
+			result["%d:%d" % [y, z]] = true
+	return result
 
 
 static func _build_section_buffer(
