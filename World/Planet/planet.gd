@@ -1005,6 +1005,8 @@ Collision pairs: %d
         collision_pairs
     ]
 
+    var cache_stats: Dictionary = geometry_cache.get_debug_stats()
+
     var chunk_text := """
 Loaded chunks: %d
 Generated chunks: %d
@@ -1037,8 +1039,6 @@ Geometry cache: %d hits / %d misses / %d writes / %d read errors
         cache_stats["writes"],
         cache_stats["read_errors"]
     ]
-
-    var cache_stats: Dictionary = geometry_cache.get_debug_stats()
 
     var section_text := """
 Section queue: %d
