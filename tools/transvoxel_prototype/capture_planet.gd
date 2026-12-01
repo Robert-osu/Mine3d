@@ -5,6 +5,7 @@ const OUTPUT_DATA_PATH := "res://tools/transvoxel_prototype/captured_section.bin
 const OUTPUT_CONFIG_PATH := "res://tools/transvoxel_prototype/captured_section.cfg"
 const SDF_RADIUS := 3
 const PATCH_SECTIONS := 8
+const CAPTURE_PLANET_SCALE := 5
 
 
 func _initialize() -> void:
@@ -33,6 +34,10 @@ func _capture_planet_patch() -> void:
 		push_error("Planet node was not found after loading the main scene.")
 		quit(1)
 		return
+
+	# Override only this isolated capture instance. Planet.SIZE and RADIUS
+	# derive from world_scale, so is_solid() uses the requested compact world.
+	planet.world_scale = CAPTURE_PLANET_SCALE
 
 	var extension := load(EXTENSION_PATH)
 	if extension == null:
@@ -119,7 +124,7 @@ func _capture_planet_patch() -> void:
 		return
 
 	print("--- Mine3d tangent patch capture ---")
-	print("Planet | size=%d | radius=%.1f" % [int(planet.SIZE), float(planet.RADIUS)])
+	print("Planet | scale=%d | size=%d | radius=%.1f" % [CAPTURE_PLANET_SCALE, int(planet.SIZE), float(planet.RADIUS)])
 	print("Patch origin | %s | %dx%d sections | patch=%dx%d blocks" % [
 		str(patch_origin), PATCH_SECTIONS, PATCH_SECTIONS,
 		PATCH_SECTIONS * section_size, PATCH_SECTIONS * section_size
