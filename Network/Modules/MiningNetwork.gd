@@ -173,10 +173,38 @@ func apply_mining_result(
 		current_planet.destroy_block(server_cell, true)
 
 
-func reject_sequence(sequence: int) -> void:
+func reject_sequence(
+	sequence: int,
+	current_planet: Planet = null
+) -> void:
+	var cells_to_restore: Dictionary = {}
+	var confirmed_cells: Dictionary = {}
+
 	for prediction_key in pending_predictions.keys():
-		if prediction_key.x == sequence:
-			pending_predictions.erase(prediction_key)
+		if prediction_key.x != sequence:
+			continue
+
+		var prediction: Dictionary = pending_predictions[prediction_key]
+		var cell: Vector3i = prediction.get("cell", INVALID_MINED_CELL)
+		if cell != INVALID_MINED_CELL:
+			if bool(prediction.get("confirmed", false)):
+				confirmed_cells[cell] = true
+			else:
+				cells_to_restore[cell] = true
+
+		pending_predictions.erase(prediction_key)
+
+	# Страховочный откат на случай, если input был отклонён до
+	# получения отдельных mining_result для всех ударов.
+	if is_instance_valid(current_planet):
+		for cell in cells_to_restore:
+			if (
+				confirmed_cells.has(cell)
+				or _has_confirmed_prediction_for_cell(cell)
+			):
+				continue
+			if current_planet.is_block_destroyed(cell):
+				current_planet.restore_block(cell)
 
 
 func clear_predictions(current_planet: Planet = null) -> void:
