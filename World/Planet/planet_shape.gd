@@ -6,8 +6,6 @@ class_name PlanetShape
 # Здесь нет SceneTree, Node, PhysicsServer или изменяемых ресурсов,
 # поэтому функцию безопасно вызывать из WorkerThreadPool.
 
-const SECTION_SIZE: int = 8
-
 static func is_solid(
 	x: int,
 	y: int,
