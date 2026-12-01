@@ -16,6 +16,6 @@ func _process(_delta: float) -> void:
 
 	var stats := planet.get_debug_stats()
 
-	performance_label.text = stats["performance"]
-	chunks_label.text = stats["chunks"]
-	sections_label.text = stats["sections"]
+	performance_label.text = str(stats.get("performance", "Performance: unavailable"))
+	chunks_label.text = str(stats.get("chunks", "Chunks: unavailable"))
+	sections_label.text = str(stats.get("sections", "Sections: unavailable"))
