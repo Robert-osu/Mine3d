@@ -69,10 +69,10 @@ func _create_view() -> void:
     var camera := Camera3D.new()
     camera.name = "Camera3D"
     camera.position = GRID_CENTER + Vector3(22.0, 17.0, 26.0)
-    camera.look_at(GRID_CENTER, Vector3.UP)
     camera.current = true
     camera.fov = 48.0
     add_child(camera)
+    camera.look_at(GRID_CENTER, Vector3.UP)
 
     var light := DirectionalLight3D.new()
     light.name = "DirectionalLight3D"
@@ -104,10 +104,12 @@ func _rebuild_mesh() -> void:
     var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
     var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 
-    print(
+    var status_format := (
         "Mesh rebuilt | mined=%s | occupancy=%.2f ms | SDF=%.2f ms "
         + "| Transvoxel=%.2f ms | vertices=%d | triangles=%d"
-        % [
+    )
+    print(
+        status_format % [
             str(_mined),
             occupancy_ms,
             sdf_ms,
