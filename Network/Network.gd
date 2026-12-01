@@ -4,6 +4,7 @@ extends Node
 const BOT_MANAGER_SCRIPT = preload("res://Network/Modules/BotManager.gd")
 const MOVEMENT_SIMULATOR_SCRIPT = preload("res://Network/Modules/MovementSimulator.gd")
 const REPLICATION_NETWORK_SCRIPT = preload("res://Network/Modules/ReplicationNetwork.gd")
+const MINING_NETWORK_SCRIPT = preload("res://Network/Modules/MiningNetwork.gd")
 
 # ============================================================
 # NETWORK
@@ -13,6 +14,7 @@ const REPLICATION_NETWORK_SCRIPT = preload("res://Network/Modules/ReplicationNet
 var connection_network: ConnectionNetwork
 var world_network: WorldNetwork
 var bot_manager: BotManager
+var mining_network: MiningNetwork
 
 
 # Параметры движения.
@@ -48,11 +50,7 @@ var input_sequence: int = 0
 # История вводов, которые ещё не подтверждены сервером.
 var pending_inputs: Array[Dictionary] = []
 
-# Локально найденная цель удара. На состояние мира не влияет.
-# Vector2i(input_sequence, request_index) -> {cell}
-var pending_mining_predictions: Dictionary = {}
-
-const INVALID_MINED_CELL := Vector3i(-1, -1, -1)
+const INVALID_MINED_CELL := MiningNetwork.INVALID_MINED_CELL
 
 # Состояние локального предсказания.
 var local_velocity: Vector3 = Vector3.ZERO
@@ -102,6 +100,8 @@ func _create_modules() -> void:
 	world_network = WorldNetwork.new()
 	world_network.name = "WorldNetwork"
 	add_child(world_network)
+
+	mining_network = MINING_NETWORK_SCRIPT.new()
 
 	bot_manager = BOT_MANAGER_SCRIPT.new()
 	bot_manager.setup(self)
@@ -518,9 +518,11 @@ func _simulate_server_player(
 	var sequence: int = int(input_frame.get("sequence", -1))
 
 	for request_index in range(mine_requests):
-		var mined_cell := _server_mine_block(
+		var mined_cell := mining_network.server_mine_block(
 			server_player,
-			current_planet
+			current_planet,
+			settings.mining_distance,
+			world_network
 		)
 		mining_result.rpc_id(
 			server_player.peer_id,
@@ -702,35 +704,17 @@ func process_local_player(
 
 	player.velocity = local_velocity
 
-	# Локально определяем предполагаемую цель удара для сопоставления
-	# с ответом сервера. Не вызываем destroy_block(): коллизии и данные
-	# мира на клиенте меняются только после авторитетного RPC от сервера.
-	for request_index in range(mine_requests):
-		var predicted_cell := INVALID_MINED_CELL
-
-		if (
-			move_input.length_squared() <= 0.05
-			and bool(result["grounded"])
-		):
-			var center := current_planet.to_global(
-				current_planet.get_planet_center()
-			)
-			var up := (player.global_position - center).normalized()
-			var ray_origin := player.global_position + up * 0.8
-			var predicted_look := look_direction.normalized()
-
-			predicted_cell = current_planet.get_mined_cell(
-				ray_origin,
-				predicted_look,
-				settings.mining_distance
-			)
-
-		pending_mining_predictions[Vector2i(
-			input_sequence,
-			request_index
-		)] = {
-			"cell": predicted_cell
-		}
+	# Предсказываем только цель удара. Клиентский мир не изменяется.
+	mining_network.predict_requests(
+		current_planet,
+		player.global_position,
+		move_input,
+		bool(result["grounded"]),
+		look_direction,
+		settings.mining_distance,
+		input_sequence,
+		mine_requests
+	)
 
 	# Отправляем ввод серверу.
 	submit_input.rpc_id(
@@ -865,9 +849,7 @@ func input_rejected(sequence: int) -> void:
 			remaining_inputs.append(frame)
 	pending_inputs = remaining_inputs
 
-	for prediction_key in pending_mining_predictions.keys():
-		if prediction_key.x == sequence:
-			pending_mining_predictions.erase(prediction_key)
+	mining_network.reject_sequence(sequence)
 
 
 func _is_finite_vector2(value: Vector2) -> bool:
@@ -1392,12 +1374,10 @@ func receive_block_destroyed(cell: Vector3i) -> void:
 		return
 
 	var current_planet := _get_planet()
-
 	if current_planet == null:
 		return
 
-	if not current_planet.is_block_destroyed(cell):
-		current_planet.destroy_block(cell)
+	mining_network.apply_block_destroyed(current_planet, cell)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -1413,64 +1393,13 @@ func mining_result(
 	if current_planet == null:
 		return
 
-	var prediction_key := Vector2i(sequence, request_index)
-	pending_mining_predictions.erase(prediction_key)
-
-	# Только сервер определяет, какой блок действительно добыт.
-	# Если receive_block_destroyed ещё не пришёл, применяем результат здесь.
-	if (
-		server_cell != INVALID_MINED_CELL
-		and not current_planet.is_block_destroyed(server_cell)
-	):
-		current_planet.destroy_block(server_cell)
+	mining_network.apply_mining_result(
+		current_planet,
+		sequence,
+		request_index,
+		server_cell
+	)
 
 
 func _rollback_pending_mining_predictions() -> void:
-	# Локальные цели ударов не меняют мир, поэтому при disconnect
-	# достаточно очистить ожидающие запросы.
-	pending_mining_predictions.clear()
-
-
-func _server_mine_block(
-	server_player: ServerPlayer,
-	current_planet: Planet
-) -> Vector3i:
-
-	var center := current_planet.to_global(
-		current_planet.get_planet_center()
-	)
-
-	var up := (
-		server_player.position - center
-	).normalized()
-
-	# Запрещаем добычу при активном движении по поверхности
-	# и в воздухе. Остаточная скорость при опоре не блокирует удар.
-	if server_player.move_input.length_squared() > 0.05:
-		return INVALID_MINED_CELL
-
-	if not server_player.grounded:
-		return INVALID_MINED_CELL
-
-	var ray_origin := server_player.position + up * 0.8
-	var ray_direction := server_player.look_direction.normalized()
-
-	var cell := current_planet.get_mined_cell(
-		ray_origin,
-		ray_direction,
-		settings.mining_distance
-	)
-
-	if cell == INVALID_MINED_CELL:
-		return INVALID_MINED_CELL
-
-	if not current_planet.destroy_block(cell):
-		return INVALID_MINED_CELL
-
-	# Клиенты, которые ещё получают снимок мира, получат это изменение
-	# отдельным событием после завершения передачи снимка.
-	if is_instance_valid(world_network):
-		world_network.queue_mined_cell(cell)
-
-	receive_block_destroyed.rpc(cell)
-	return cell
+	mining_network.clear_predictions()
