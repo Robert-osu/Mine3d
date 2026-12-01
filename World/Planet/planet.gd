@@ -140,12 +140,22 @@ func _clear_temporary_section_faces(
     )
 
 
-func _ready() -> void:
-    # Создаём объекты, которым нужна ссылка на готовый узел Planet,
-    # после завершения инициализации его полей.
-    chunk_manager = CHUNK_MANAGER_SCRIPT.new(self)
-    section_manager = SECTION_MANAGER_SCRIPT.new(self)
+func _enter_tree() -> void:
+    # Менеджеры создаются до первого _process и доступны даже если
+    # Planet добавили в дерево во время сетевой инициализации.
+    _ensure_managers()
 
+
+func _ensure_managers() -> void:
+    if not is_instance_valid(chunk_manager):
+        chunk_manager = CHUNK_MANAGER_SCRIPT.new(self)
+
+    if not is_instance_valid(section_manager):
+        section_manager = SECTION_MANAGER_SCRIPT.new(self)
+
+
+func _ready() -> void:
+    _ensure_managers()
     add_to_group("planet")
 
     world_terrain_color = settings.terrain_color
@@ -158,6 +168,8 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
+    _ensure_managers()
+
     collect_finished_worker_tasks()
     section_manager.collect_finished_section_tasks()
 
@@ -874,6 +886,8 @@ func create_chunk_delta_snapshot(
 # ============================================================
 
 func get_debug_stats() -> Dictionary:
+    _ensure_managers()
+
     var generated_chunks := 0
     var generating_chunks := 0
     var pending_initial_sections := 0
