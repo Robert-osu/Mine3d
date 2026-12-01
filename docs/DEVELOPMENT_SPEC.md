@@ -221,7 +221,17 @@ No scheduler or terrain code has been changed as part of this audit.
 
 **Confirmed behavior:** mining remains block-based; only the rendered surface is smoothed in this first experiment. Existing block storage, persistent deltas, server authority, network protocol, and custom collision remain unchanged.
 
-**Next action:** run the expanded standalone harness on the user's Godot 4.7.2 environment. The first measured comparison (24³ irregular sphere) reported bounded=1774.066 ms, EDT=72.959 ms (24.32× faster), and zero maximum/mean deviation. Analytic fixtures and adjacent-section input/mesh-boundary checks also passed. The harness has now been expanded to compare plane, convex/concave corners, one-cell wall, narrow tunnel, cave/overhang, mined-cell, and irregular-sphere fields at 16³, plus a 32³ sphere scaling case. Review those results before treating EDT as the chosen converter. If equivalence holds, next measure realistic 11³ Transvoxel mesher input plus the required SDF source halo, and add captured Mine3d occupancy input. Also profile allocation/memory costs. Do not integrate into Mine3d runtime until topology, halo/seam, and representative performance checks pass.
+**Completed prototype evidence (user-run on Godot 4.7.2):**
+
+- The official Voxel Tools v1.7x GDExtension registered and `VoxelMesherTransvoxel.build_mesh()` ran successfully.
+- EDT matched the bounded baseline exactly across the eight 16³ topology fixtures and the 32³ sphere case. Speedups ranged from 21.92× to 29.80× in the reported run; maximum and mean deviations were zero.
+- The 17³ occupancy source (11³ Transvoxel input plus radius-3 SDF halo) produced a captured Mine3d mesh with 95 vertices and 128 triangles. The capture queried the live `Planet.is_solid()` function.
+- The synthetic adjacent-section test reported 363 shared samples, zero SDF mismatches, and matching 4/4 boundary vertices.
+- The user confirmed that the unshaded/light material adjustment made the captured surface visible. A single 8³ section was too small to judge the intended surface appearance.
+
+**Current next action:** inspect the expanded real-data tangent patch. The prototype now captures an 8×8 grid of adjacent 8³ sections (64×64 blocks) around the same +X surface location. Each section is sampled independently through `Planet.is_solid()` with its own exact 17³ source halo, converted with EDT to the runtime-reported 11³ Transvoxel input, meshed, and combined into one displayed patch. Review the user's Godot 4.7.2 run for parse/runtime errors, total SDF/meshing time, empty sections, vertex/triangle counts, and visual continuity. This remains isolated prototype work; no Mine3d runtime code or production terrain behavior has changed.
+
+After the larger patch is verified, the next separate experiment is deterministic, low-amplitude planetary shape variation. It must be based on one canonical world-coordinate occupancy/shape function shared by rendering, collision, mining, chunk generation, and section snapshots. Do not add independent noise only to the visual SDF. Keep shape variation separate from the mesher test until its gameplay/collision implications are agreed. Do not integrate the addon into the production section pipeline until seam behavior, visual quality, threading, memory, and comparative performance have been measured.
 
 ## 10. Open decisions
 
