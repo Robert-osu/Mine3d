@@ -116,5 +116,56 @@ func _run() -> void:
 			% [planet_size, minimum_elevation, maximum_elevation, max_radius]
 		)
 
+	# Exact cached-vs-uncached comparison for a complete surface chunk.
+	var benchmark_size := 160
+	var benchmark_radius := 70.0
+	var benchmark_key := Vector3i(4, 2, 2)
+	var benchmark_origin := benchmark_key * 32
+	var cache_context := PLANET_SHAPE.create_context(benchmark_size, benchmark_radius)
+	var cached_results := PackedByteArray()
+	cached_results.resize(34 * 34 * 34)
+	var output_index := 0
+	var cached_start := Time.get_ticks_usec()
+	for z in range(-1, 33):
+		for y in range(-1, 33):
+			for x in range(-1, 33):
+				cached_results[output_index] = int(PLANET_SHAPE.is_base_solid_cached(
+					benchmark_origin.x + x,
+					benchmark_origin.y + y,
+					benchmark_origin.z + z,
+					cache_context
+				))
+				output_index += 1
+	var cached_usec := Time.get_ticks_usec() - cached_start
+
+	output_index = 0
+	var uncached_start := Time.get_ticks_usec()
+	for z in range(-1, 33):
+		for y in range(-1, 33):
+			for x in range(-1, 33):
+				var expected := PLANET_SHAPE.is_base_solid(
+					benchmark_origin.x + x,
+					benchmark_origin.y + y,
+					benchmark_origin.z + z,
+					benchmark_size,
+					benchmark_radius
+				)
+				if bool(cached_results[output_index]) != expected:
+					push_error("Cached occupancy differs at sample %d" % output_index)
+					quit(1)
+					return
+				output_index += 1
+	var uncached_usec := Time.get_ticks_usec() - uncached_start
+	var cache_hits := int(cache_context["cache_hits"])
+	var cache_misses := int(cache_context["cache_misses"])
+	var cache_entries: int = (cache_context["noise_cache"] as Dictionary).size()
+	print(
+		"PASS exact cached occupancy | samples=%d | entries=%d | hits=%d | misses=%d | cached=%.3fms | uncached=%.3fms"
+		% [
+			cached_results.size(), cache_entries, cache_hits, cache_misses,
+			float(cached_usec) / 1000.0, float(uncached_usec) / 1000.0
+		]
+	)
+
 	print("PASS all deterministic destructible planet shape tests")
 	quit(0)
