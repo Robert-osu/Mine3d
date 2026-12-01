@@ -34,7 +34,9 @@ static func _test_isolated_cell() -> void:
 
 static func _test_one_cell_wall() -> void:
 	var wall := _sample_fixture_sdf(2, Vector3i(4, 4, 4))
-	var air := _sample_fixture_sdf(2, Vector3i(4, 5, 4))
+	# The wall occupies y=1..7; y=5 is still inside it. Sample just
+	# beyond its lower edge so this assertion actually tests the air side.
+	var air := _sample_fixture_sdf(2, Vector3i(4, 0, 4))
 	if wall >= 0.0 or air <= 0.0:
 		push_error("One-cell-wall SDF sign test failed: wall=%f air=%f" % [wall, air])
 	else:
