@@ -22,7 +22,7 @@ godot --headless --path . --script res://tools/transvoxel_prototype/capture_plan
 godot --path tools/transvoxel_prototype
 ```
 
-The capture script loads the configured Mine3d main scene and samples the authoritative `Planet.is_solid()` occupancy function. It captures an **8×8 grid of adjacent 8³ sections**, producing a 64×64-block tangent patch on the planet's +X side. Each section has its own 11³ Transvoxel input and radius-3 SDF source halo (17³ occupancy samples). The center tile is aligned with the original capture location.
+The capture script loads the configured Mine3d main scene and samples the authoritative `Planet.is_solid()` occupancy function. It sets the isolated capture instance to `world_scale = 5`, then captures an **8×8 grid of adjacent 8³ sections**, producing a 64×64-block tangent patch on the planet's +X side. At scale 5, the planet radius is 70 blocks, so this patch spans a substantial fraction of the local curvature and should make the spherical shape easier to inspect. Each section has its own 11³ Transvoxel input and radius-3 SDF source halo (17³ occupancy samples). The center tile is aligned with the original capture location.
 
 The viewer computes EDT independently for each captured section, crops the exact 11³ Transvoxel input, builds each 8³ mesh, and combines the section surfaces into one displayed patch. Since each SDF is derived from the same global occupancy function and exact global integer coordinates, neighboring tiles should receive identical shared samples. The existing adjacent-section fixture still checks generated seam vertices on synthetic topology; review the larger captured patch visually for real-world continuity.
 
