@@ -512,6 +512,14 @@ func get_planet_center() -> Vector3:
     return Vector3(SIZE, SIZE, SIZE) * 0.5
 
 
+func get_max_shape_radius() -> float:
+    return PLANET_SHAPE.maximum_surface_radius(RADIUS)
+
+
+func get_surface_radius(direction: Vector3) -> float:
+    return PLANET_SHAPE.surface_radius(direction, RADIUS)
+
+
 func is_solid(x: int, y: int, z: int) -> bool:
     return PLANET_SHAPE.is_solid(
         x,
