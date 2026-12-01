@@ -208,14 +208,24 @@ func reject_sequence(
 
 
 func clear_predictions(current_planet: Planet = null) -> void:
-	# Отменяем локальные изменения, если соединение закрывается до ответа сервера.
+	# При закрытии соединения откатываем только неподтверждённые удаления.
+	var confirmed_cells: Dictionary = {}
+	var cells_to_restore: Dictionary = {}
+
+	for prediction in pending_predictions.values():
+		var cell: Vector3i = prediction.get("cell", INVALID_MINED_CELL)
+		if cell == INVALID_MINED_CELL:
+			continue
+		if bool(prediction.get("confirmed", false)):
+			confirmed_cells[cell] = true
+		else:
+			cells_to_restore[cell] = true
+
 	if is_instance_valid(current_planet):
-		for prediction in pending_predictions.values():
-			var cell: Vector3i = prediction["cell"]
-			if (
-				cell != INVALID_MINED_CELL
-				and current_planet.is_block_destroyed(cell)
-			):
+		for cell in cells_to_restore:
+			if confirmed_cells.has(cell):
+				continue
+			if current_planet.is_block_destroyed(cell):
 				current_planet.restore_block(cell)
 
 	pending_predictions.clear()
