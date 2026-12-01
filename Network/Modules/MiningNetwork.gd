@@ -46,7 +46,8 @@ func predict_requests(
 			predicted_cell = INVALID_MINED_CELL
 
 		pending_predictions[Vector2i(sequence, request_index)] = {
-			"cell": predicted_cell
+			"cell": predicted_cell,
+			"confirmed": false
 		}
 
 
@@ -102,8 +103,30 @@ func apply_block_destroyed(
 	cell: Vector3i
 ) -> void:
 
+	# Даже если блок уже удалён локальным prediction, broadcast сервера
+	# должен отметить это удаление как подтверждённое.
+	_mark_cell_confirmed(cell)
+
 	if not current_planet.is_block_destroyed(cell):
 		current_planet.destroy_block(cell)
+
+
+func _mark_cell_confirmed(cell: Vector3i) -> void:
+	for prediction_key in pending_predictions.keys():
+		var prediction: Dictionary = pending_predictions[prediction_key]
+		if prediction.get("cell", INVALID_MINED_CELL) == cell:
+			prediction["confirmed"] = true
+			pending_predictions[prediction_key] = prediction
+
+
+func _has_confirmed_prediction_for_cell(cell: Vector3i) -> bool:
+	for prediction in pending_predictions.values():
+		if (
+			prediction.get("cell", INVALID_MINED_CELL) == cell
+			and bool(prediction.get("confirmed", false))
+		):
+			return true
+	return false
 
 
 func apply_mining_result(
@@ -116,17 +139,28 @@ func apply_mining_result(
 	var prediction_key := Vector2i(sequence, request_index)
 	var prediction: Dictionary = pending_predictions.get(
 		prediction_key,
-		{"cell": INVALID_MINED_CELL}
+		{"cell": INVALID_MINED_CELL, "confirmed": false}
 	)
+
+	# Серверный результат тоже является подтверждением, даже если
+	# общий broadcast ещё не был обработан.
+	if server_cell != INVALID_MINED_CELL:
+		_mark_cell_confirmed(server_cell)
+
 	pending_predictions.erase(prediction_key)
 
 	var predicted_cell: Vector3i = prediction["cell"]
+	var predicted_confirmed: bool = bool(
+		prediction.get("confirmed", false)
+	)
 
-	# Если сервер отклонил удар или выбрал другую ячейку,
-	# возвращаем локально предсказанный блок.
+	# Не откатываем блок, если сервер уже подтвердил его разрушение
+	# другим запросом, пока этот prediction ожидал ответа.
 	if (
 		predicted_cell != INVALID_MINED_CELL
 		and predicted_cell != server_cell
+		and not predicted_confirmed
+		and not _has_confirmed_prediction_for_cell(predicted_cell)
 		and current_planet.is_block_destroyed(predicted_cell)
 	):
 		current_planet.restore_block(predicted_cell, true)
