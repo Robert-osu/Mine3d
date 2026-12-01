@@ -560,3 +560,28 @@ godot --headless --path . --script res://tools/planet_shape_occupancy_test.gd
 Then run the existing Transvoxel capture and inspect the output. Compare initial chunk generation and section rebuild behavior in-game. Measure chunk generation time against the previous build: the shared static helper adds a function call to each occupancy sample, so performance must be measured before proceeding.
 
 No Godot execution result is claimed by this commit. The runtime refactor is committed but awaits local validation on the user's Godot 4.7.2 build.
+
+
+### First canonical destructible radial terrain (2026-12-01)
+
+The first non-spherical terrain implementation is now enabled in the canonical runtime occupancy function.
+
+- `PlanetShape` now defines the planet as a direction-dependent radius:
+  `R(direction) = R + elevation(direction)`.
+- Elevation combines broad low-frequency landforms, medium ridges/valleys, and restrained fine detail. It uses deterministic, resource-free smooth value noise with fixed `SHAPE_SEED=73421` and `ALGORITHM_VERSION=1`; no shared `FastNoiseLite` Resource is accessed from worker threads.
+- The same `PlanetShape.is_base_solid()` is used by `Planet.is_solid()`, initial chunk workers, section snapshots, mining validation, and collision through the existing canonical call paths. Terrain deformation therefore changes real voxel occupancy; it is not a displaced render-only shell.
+- A conservative maximum displacement of `0.13 * R` is exposed. The current shape's theoretical elevation bound is within this limit and remains inside the existing `SIZE^3` world bounds (half extent is (16s), base radius (14s)).
+- Chunk broad-phase streaming now uses the conservative maximum surface radius.
+- Spawn surface estimation now samples the deformed radial function, searches the actual occupied surface column, and places the player above the local deformed radius.
+- The seed and algorithm version are fixed in code and therefore identical for peers running this build. The current network protocol still does not negotiate shape metadata; changing seed/algorithm between clients and server is unsupported. A future world-save/handshake implementation must persist and exchange both values before per-world terrain configurations are introduced.
+- The shape regression harness now checks deterministic repeatability, radial occupancy against sampled surface radii, non-trivial elevation range, destroyed-cell overrides, and world bounds at scales 1, 5, and 1000.
+
+Run locally:
+
+```bash
+godot --headless --path . --script res://tools/planet_shape_occupancy_test.gd
+```
+
+Then launch the game and check: spawn placement, running across broad slopes, mining raised and lowered terrain, falling into excavated areas, chunk streaming around the full surface, and reconnecting/reloading around mined sections. Record startup/chunk-generation timings because the noise function adds work only in the narrow surface band but has not yet been benchmarked on the target machine.
+
+This is the first playable terrain-shape checkpoint, not a claim that the user's Godot runtime tests have already passed. Transvoxel remains a separate visual-meshing prototype; production voxel faces still render the same authoritative deformed occupancy.
