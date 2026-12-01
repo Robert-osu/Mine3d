@@ -118,15 +118,15 @@ static func _read_global_sample(
 
 
 static func _sample_planet_sdf(position: Vector3i) -> float:
-	return _sample_sdf(position, Callable(SectionSdfTest, "_planet_solid"))
+	return _sample_sdf(position, -1)
 
 
 static func _sample_fixture_sdf(kind: int, position: Vector3i) -> float:
-	return _sample_sdf(position, func(p: Vector3i) -> bool: return _fixture_solid(kind, p))
+	return _sample_sdf(position, kind)
 
 
-static func _sample_sdf(position: Vector3i, solid_test: Callable) -> float:
-	var is_solid: bool = solid_test.call(position)
+static func _sample_sdf(position: Vector3i, fixture_kind: int) -> float:
+	var is_solid: bool = _is_solid(fixture_kind, position)
 	var nearest_squared := SDF_SEARCH_RADIUS * SDF_SEARCH_RADIUS + 1
 	for dz in range(-SDF_SEARCH_RADIUS, SDF_SEARCH_RADIUS + 1):
 		for dy in range(-SDF_SEARCH_RADIUS, SDF_SEARCH_RADIUS + 1):
@@ -135,7 +135,7 @@ static func _sample_sdf(position: Vector3i, solid_test: Callable) -> float:
 				if distance_squared == 0 or distance_squared >= nearest_squared:
 					continue
 				var neighbor := position + Vector3i(dx, dy, dz)
-				if bool(solid_test.call(neighbor)) != is_solid:
+				if _is_solid(fixture_kind, neighbor) != is_solid:
 					nearest_squared = distance_squared
 	var distance_to_boundary := 3.5
 	if nearest_squared <= SDF_SEARCH_RADIUS * SDF_SEARCH_RADIUS:
@@ -143,7 +143,9 @@ static func _sample_sdf(position: Vector3i, solid_test: Callable) -> float:
 	return -distance_to_boundary if is_solid else distance_to_boundary
 
 
-static func _planet_solid(position: Vector3i) -> bool:
+static func _is_solid(fixture_kind: int, position: Vector3i) -> bool:
+	if fixture_kind >= 0:
+		return _fixture_solid(fixture_kind, position)
 	var p := Vector3(position) + Vector3.ONE * 0.5 - Vector3(12.0, 12.0, 12.0)
 	var detail := (
 		0.52 * sin(p.x * 0.82 + p.z * 0.31) * cos(p.y * 0.73 - p.x * 0.27)
