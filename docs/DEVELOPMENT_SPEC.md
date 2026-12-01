@@ -535,3 +535,28 @@ The active `feature/transvoxel-visual-prototype` branch was audited before chang
 The earlier capture-only radial shape helper did not include `PlanetBlockStore` edits and was not a valid Mine3d destructible-world demonstration. The capture utility has been corrected to use only `Planet.is_solid()`. `planet_shape_experiment.gd` remains an unused reference for the candidate multi-scale formula; it is not wired into the runtime or the capture path. Do not use its previous visual output as evidence that Mine3d mining, collision, or networking works on the deformed shape.
 
 No production occupancy, collision, mining, spawn, streaming, persistence, or network runtime code was changed by this audit.
+
+
+### Canonical occupancy centralization — implementation checkpoint (2026-12-01)
+
+The first refactoring step is committed on `feature/transvoxel-visual-prototype`:
+
+- Added `World/Planet/planet_shape.gd` with a pure static occupancy query. It performs the existing integer sphere test and applies the supplied destroyed-section delta map.
+- `Planet.is_solid()` now delegates to that function using the live `PlanetBlockStore.section_deltas`.
+- Initial chunk geometry workers call the same function with their immutable chunk delta snapshot.
+- Section snapshot generation now calls `Planet.is_solid()` rather than maintaining a second sphere equation and a separate destroyed-block check.
+- Added `tools/planet_shape_occupancy_test.gd`, a headless regression test comparing the new function with the previous sphere-plus-delta calculation. It exhaustively checks scale 1 and samples 100,000 cells each at scales 5 and 1000, including destroyed-cell overrides.
+
+This checkpoint deliberately retains the exact spherical base shape. It does not yet enable procedural deformation. The chunk-streaming broad-phase and player spawn still use spherical assumptions and must be updated before any positive or negative radial displacement is enabled.
+
+#### Required validation
+
+Run:
+
+```bash
+godot --headless --path . --script res://tools/planet_shape_occupancy_test.gd
+```
+
+Then run the existing Transvoxel capture and inspect the output. Compare initial chunk generation and section rebuild behavior in-game. Measure chunk generation time against the previous build: the shared static helper adds a function call to each occupancy sample, so performance must be measured before proceeding.
+
+No Godot execution result is claimed by this commit. The runtime refactor is committed but awaits local validation on the user's Godot 4.7.2 build.
