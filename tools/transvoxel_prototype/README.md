@@ -84,3 +84,6 @@ godot --path tools/transvoxel_prototype
 ```
 
 If the capture files exist and validate, the prototype renders the captured Mine3d section using the EDT converter. Otherwise it falls back to the synthetic demo. The capture files are local test artifacts and should not be committed. The production planet, block storage, collision, mining, and network code are not changed by this workflow.
+
+
+The captured-section viewer starts in an unshaded diagnostic material so mesh visibility does not depend on normals or light direction. Press **F1** to toggle between unshaded and per-pixel lighting. A single 8³ section of the current radius-14,000 sphere is expected to look almost planar; it is not a representative terrain silhouette.
