@@ -1,28 +1,45 @@
 extends Node3D
 
+# Matches Mine3d's planet_scale = 1000 configuration.
+const PLANET_SCALE := 1000
+const BLOCK_SIZE := 1.0
+const CHUNK_SIZE := 32
+const PLANET_SIZE := CHUNK_SIZE * PLANET_SCALE
+const PLANET_RADIUS := 14.0 * PLANET_SCALE
+const PLANET_CENTER := Vector3.ONE * (PLANET_SIZE * 0.5)
+
+const PLANET_LONGITUDE_SEGMENTS := 512
+const PLANET_LATITUDE_SEGMENTS := 256
+const TERRAIN_DETAIL_AMPLITUDE := 1.8
+const MOVE_SPEED := 18.0
+const GROUND_ACCELERATION := 48.0
+const AIR_ACCELERATION := 12.0
+const GRAVITY := 24.0
+const JUMP_SPEED := 10.5
+const MOUSE_SENSITIVITY := 0.0025
+
 const EXTENSION_PATH := "res://addons/zylann.voxel/voxel.gdextension"
 
-const GRID_SIZE := 24
-const GRID_CENTER := Vector3(12.0, 12.0, 12.0)
-const BASE_RADIUS := 7.2
-const SDF_SEARCH_RADIUS := 3
-const SDF_CLAMP := 3.5
-
-const CHANNEL_SDF := 1
-const DEPTH_32_BIT := 2
-
-var _extension: Resource
-var _mesher: Object
-var _mesh_instance: MeshInstance3D
-var _mined_cell := Vector3i(18, 12, 12)
-var _mined := true
+var _planet_noise := FastNoiseLite.new()
+var _player: CharacterBody3D
+var _camera_pivot: Node3D
+var _camera: Camera3D
+var _camera_pitch := -0.18
+var _camera_yaw := 0.0
 
 
 func _ready() -> void:
-    _create_view()
+    _configure_input()
+    _verify_voxel_tools()
+    _print_world_configuration()
+    _create_planet()
+    _create_player()
+    Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
-    _extension = load(EXTENSION_PATH)
-    if _extension == null:
+
+func _verify_voxel_tools() -> void:
+    var extension := load(EXTENSION_PATH)
+    if extension == null:
         push_error(
             "Voxel Tools GDExtension was not loaded. Copy the official "
             + "addons/zylann.voxel folder into this prototype project."
@@ -34,177 +51,244 @@ func _ready() -> void:
         print("%s registered: %s" % [class_name_to_check, exists])
         if not exists:
             push_error("Required Voxel Tools class is not registered: " + class_name_to_check)
-            return
-
-    _mesher = ClassDB.instantiate("VoxelMesherTransvoxel")
-    if _mesher == null:
-        push_error("Could not instantiate VoxelMesherTransvoxel.")
-        return
-
-    var min_padding := int(_mesher.call("get_minimum_padding"))
-    var max_padding := int(_mesher.call("get_maximum_padding"))
-    print("Transvoxel padding: minimum=%d maximum=%d" % [min_padding, max_padding])
-
-    _rebuild_mesh()
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
-    if event is InputEventKey and event.pressed and not event.echo:
-        if event.keycode == KEY_M:
-            _mined = not _mined
-            _rebuild_mesh()
-
-
-func _create_view() -> void:
-    _mesh_instance = MeshInstance3D.new()
-    _mesh_instance.name = "TransvoxelMesh"
-
-    var material := StandardMaterial3D.new()
-    material.albedo_color = Color(0.43, 0.32, 0.22)
-    material.roughness = 0.96
-    material.cull_mode = BaseMaterial3D.CULL_DISABLED
-    _mesh_instance.material_override = material
-    add_child(_mesh_instance)
-
-    var camera := Camera3D.new()
-    camera.name = "Camera3D"
-    camera.position = GRID_CENTER + Vector3(22.0, 17.0, 26.0)
-    camera.current = true
-    camera.fov = 48.0
-    add_child(camera)
-    camera.look_at(GRID_CENTER, Vector3.UP)
-
-    var light := DirectionalLight3D.new()
-    light.name = "DirectionalLight3D"
-    light.rotation_degrees = Vector3(-42.0, -32.0, 0.0)
-    light.light_energy = 1.4
-    add_child(light)
-
-
-func _rebuild_mesh() -> void:
-    var started := Time.get_ticks_usec()
-    var occupancy := _build_occupancy()
-    var occupancy_ms := float(Time.get_ticks_usec() - started) / 1000.0
-
-    started = Time.get_ticks_usec()
-    var voxel_buffer := _build_sdf_buffer(occupancy)
-    var sdf_ms := float(Time.get_ticks_usec() - started) / 1000.0
-
-    started = Time.get_ticks_usec()
-    var generated_mesh: Mesh = _mesher.call("build_mesh", voxel_buffer, [])
-    var meshing_ms := float(Time.get_ticks_usec() - started) / 1000.0
-
-    _mesh_instance.mesh = generated_mesh
-
-    if generated_mesh == null or generated_mesh.get_surface_count() == 0:
-        push_error("Transvoxel returned an empty mesh.")
-        return
-
-    var arrays: Array = generated_mesh.surface_get_arrays(0)
-    var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-    var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-
+func _print_world_configuration() -> void:
     var status_format := (
-        "Mesh rebuilt | mined=%s | occupancy=%.2f ms | SDF=%.2f ms "
-        + "| Transvoxel=%.2f ms | vertices=%d | triangles=%d"
+        "Large-world test | planet_scale=%d | size=%d | radius=%.1f "
+        + "| circumference=%.1f | block_size=%.1f"
     )
     print(
         status_format % [
-            str(_mined),
-            occupancy_ms,
-            sdf_ms,
-            meshing_ms,
-            vertices.size(),
-            int(indices.size() / 3)
+            PLANET_SCALE,
+            PLANET_SIZE,
+            PLANET_RADIUS,
+            TAU * PLANET_RADIUS,
+            BLOCK_SIZE
         ]
     )
 
 
-func _build_occupancy() -> PackedByteArray:
-    var occupancy := PackedByteArray()
-    occupancy.resize(GRID_SIZE * GRID_SIZE * GRID_SIZE)
+func _create_planet() -> void:
+    _planet_noise.seed = 141126
+    _planet_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
+    _planet_noise.frequency = 1.0
 
-    for z in range(GRID_SIZE):
-        for y in range(GRID_SIZE):
-            for x in range(GRID_SIZE):
-                var p := Vector3(x, y, z) + Vector3.ONE * 0.5 - GRID_CENTER
-                var distance := p.length()
+    var planet_body := StaticBody3D.new()
+    planet_body.name = "Planet"
+    planet_body.position = PLANET_CENTER
+    add_child(planet_body)
 
-                # Deterministic low-frequency displacement gives the block field
-                # a rocky outline without introducing random per-rebuild changes.
-                var detail := (
-                    0.52 * sin(p.x * 0.82 + p.z * 0.31)
-                    * cos(p.y * 0.73 - p.x * 0.27)
-                    + 0.24 * sin(p.z * 1.31 + p.y * 0.46)
-                )
+    var planet_mesh := MeshInstance3D.new()
+    planet_mesh.name = "DistantPlanetSurface"
+    planet_mesh.mesh = _build_planet_mesh()
 
-                var solid := distance <= BASE_RADIUS + detail
-                if _mined and Vector3i(x, y, z) == _mined_cell:
-                    solid = false
+    var material := StandardMaterial3D.new()
+    material.albedo_color = Color(0.43, 0.34, 0.25)
+    material.roughness = 1.0
+    material.cull_mode = BaseMaterial3D.CULL_DISABLED
+    planet_mesh.material_override = material
+    planet_body.add_child(planet_mesh)
 
-                occupancy[_index(x, y, z)] = 1 if solid else 0
-
-    return occupancy
-
-
-func _build_sdf_buffer(occupancy: PackedByteArray) -> Object:
-    var voxel_buffer: Object = ClassDB.instantiate("VoxelBuffer")
-    voxel_buffer.call("create", GRID_SIZE, GRID_SIZE, GRID_SIZE)
-    voxel_buffer.call("set_channel_depth", CHANNEL_SDF, DEPTH_32_BIT)
-
-    var radius_squared := SDF_SEARCH_RADIUS * SDF_SEARCH_RADIUS
-
-    for z in range(GRID_SIZE):
-        for y in range(GRID_SIZE):
-            for x in range(GRID_SIZE):
-                var is_solid: bool = occupancy[_index(x, y, z)] == 1
-                var nearest_squared := radius_squared + 1
-
-                for dz in range(-SDF_SEARCH_RADIUS, SDF_SEARCH_RADIUS + 1):
-                    var nz := z + dz
-                    if nz < 0 or nz >= GRID_SIZE:
-                        continue
-
-                    for dy in range(-SDF_SEARCH_RADIUS, SDF_SEARCH_RADIUS + 1):
-                        var ny := y + dy
-                        if ny < 0 or ny >= GRID_SIZE:
-                            continue
-
-                        for dx in range(-SDF_SEARCH_RADIUS, SDF_SEARCH_RADIUS + 1):
-                            var nx := x + dx
-                            if nx < 0 or nx >= GRID_SIZE:
-                                continue
-
-                            var distance_squared := dx * dx + dy * dy + dz * dz
-                            if distance_squared == 0 or distance_squared >= nearest_squared:
-                                continue
-
-                            var neighbor_is_solid: bool = occupancy[_index(nx, ny, nz)] == 1
-                            if neighbor_is_solid != is_solid:
-                                nearest_squared = distance_squared
-
-                var distance_to_boundary := SDF_CLAMP
-                if nearest_squared <= radius_squared:
-                    # Occupied/empty voxel centers are one unit apart at a flat
-                    # boundary. Subtracting half a voxel places the zero crossing
-                    # between their centers instead of rounding to either cell.
-                    distance_to_boundary = maxf(
-                        0.001,
-                        sqrt(float(nearest_squared)) - 0.5
-                    )
-
-                var signed_distance := -distance_to_boundary if is_solid else distance_to_boundary
-                voxel_buffer.call(
-                    "set_voxel_f",
-                    signed_distance,
-                    x,
-                    y,
-                    z,
-                    CHANNEL_SDF
-                )
-
-    return voxel_buffer
+    var collision := CollisionShape3D.new()
+    collision.name = "PlanetCollision"
+    var sphere := SphereShape3D.new()
+    sphere.radius = PLANET_RADIUS
+    collision.shape = sphere
+    planet_body.add_child(collision)
 
 
-func _index(x: int, y: int, z: int) -> int:
-    return z * GRID_SIZE * GRID_SIZE + y * GRID_SIZE + x
+func _build_planet_mesh() -> ArrayMesh:
+    var vertices := PackedVector3Array()
+    var normals := PackedVector3Array()
+    var indices := PackedInt32Array()
+
+    var row_size := PLANET_LONGITUDE_SEGMENTS + 1
+    vertices.resize((PLANET_LATITUDE_SEGMENTS + 1) * row_size)
+    normals.resize(vertices.size())
+
+    for latitude in range(PLANET_LATITUDE_SEGMENTS + 1):
+        var v := float(latitude) / float(PLANET_LATITUDE_SEGMENTS)
+        var theta := PI * v
+        var sin_theta := sin(theta)
+        var cos_theta := cos(theta)
+
+        for longitude in range(PLANET_LONGITUDE_SEGMENTS + 1):
+            var u := float(longitude) / float(PLANET_LONGITUDE_SEGMENTS)
+            var phi := TAU * u
+            var direction := Vector3(
+                sin_theta * cos(phi),
+                cos_theta,
+                sin_theta * sin(phi)
+            ).normalized()
+
+            # Low-frequency displacement is only for the distant backdrop.
+            # Near-field Transvoxel terrain will be streamed separately.
+            var detail := _planet_noise.get_noise_3d(
+                direction.x * 5.0,
+                direction.y * 5.0,
+                direction.z * 5.0
+            )
+            var radius := PLANET_RADIUS + detail * TERRAIN_DETAIL_AMPLITUDE
+            var index := latitude * row_size + longitude
+            vertices[index] = direction * radius
+            normals[index] = direction
+
+    for latitude in range(PLANET_LATITUDE_SEGMENTS):
+        for longitude in range(PLANET_LONGITUDE_SEGMENTS):
+            var a := latitude * row_size + longitude
+            var b := a + row_size
+            indices.append(a)
+            indices.append(b)
+            indices.append(a + 1)
+            indices.append(a + 1)
+            indices.append(b)
+            indices.append(b + 1)
+
+    var arrays: Array = []
+    arrays.resize(Mesh.ARRAY_MAX)
+    arrays[Mesh.ARRAY_VERTEX] = vertices
+    arrays[Mesh.ARRAY_NORMAL] = normals
+    arrays[Mesh.ARRAY_INDEX] = indices
+
+    var result := ArrayMesh.new()
+    result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+    return result
+
+
+func _create_player() -> void:
+    _player = CharacterBody3D.new()
+    _player.name = "Player"
+    _player.position = PLANET_CENTER + Vector3(0.0, PLANET_RADIUS + 1.15, 0.0)
+    _player.floor_max_angle = deg_to_rad(55.0)
+    _player.floor_snap_length = 0.5
+    add_child(_player)
+
+    var capsule := CapsuleShape3D.new()
+    capsule.radius = 0.35
+    capsule.height = 1.8
+    var collision := CollisionShape3D.new()
+    collision.shape = capsule
+    _player.add_child(collision)
+
+    var visual := MeshInstance3D.new()
+    var capsule_mesh := CapsuleMesh.new()
+    capsule_mesh.radius = 0.35
+    capsule_mesh.height = 1.8
+    visual.mesh = capsule_mesh
+    var player_material := StandardMaterial3D.new()
+    player_material.albedo_color = Color(0.18, 0.68, 0.9)
+    visual.material_override = player_material
+    _player.add_child(visual)
+
+    _camera_pivot = Node3D.new()
+    _camera_pivot.name = "CameraPivot"
+    _camera_pivot.position = Vector3(0.0, 0.45, 0.0)
+    _player.add_child(_camera_pivot)
+
+    _camera = Camera3D.new()
+    _camera.name = "Camera3D"
+    _camera.position = Vector3(0.0, 1.6, 6.5)
+    _camera.far = 100000.0
+    _camera.current = true
+    _camera_pivot.add_child(_camera)
+    _camera.look_at(Vector3(0.0, 0.4, 0.0), Vector3.UP)
+    _camera.rotation.x = _camera_pitch
+
+
+func _unhandled_input(event: InputEvent) -> void:
+    if event is InputEventMouseButton and event.pressed:
+        Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+    if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+        Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+    if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+        _camera_yaw -= event.relative.x * MOUSE_SENSITIVITY
+        _camera_pitch = clampf(
+            _camera_pitch - event.relative.y * MOUSE_SENSITIVITY,
+            deg_to_rad(-75.0),
+            deg_to_rad(65.0)
+        )
+        _camera_pivot.rotation.y = _camera_yaw
+        _camera.rotation.x = _camera_pitch
+
+
+func _physics_process(delta: float) -> void:
+    if _player == null:
+        return
+
+    var up := (_player.global_position - PLANET_CENTER).normalized()
+    if up.length_squared() < 0.5:
+        up = Vector3.UP
+
+    _player.up_direction = up
+    _align_player_to_planet(up)
+
+    var input_2d := Vector2(
+        Input.get_action_strength("move_right") - Input.get_action_strength("move_left"),
+        Input.get_action_strength("move_forward") - Input.get_action_strength("move_back")
+    )
+    if input_2d.length_squared() > 1.0:
+        input_2d = input_2d.normalized()
+
+    var camera_forward := -_camera.global_basis.z
+    camera_forward = (camera_forward - up * camera_forward.dot(up)).normalized()
+    var camera_right := _camera.global_basis.x
+    camera_right = (camera_right - up * camera_right.dot(up)).normalized()
+    var move_direction := camera_right * input_2d.x + camera_forward * input_2d.y
+    if move_direction.length_squared() > 1.0:
+        move_direction = move_direction.normalized()
+
+    var radial_speed := _player.velocity.dot(up)
+    var tangent_velocity := _player.velocity - up * radial_speed
+    var acceleration := GROUND_ACCELERATION if _player.is_on_floor() else AIR_ACCELERATION
+    var target_velocity := move_direction * MOVE_SPEED
+    tangent_velocity = tangent_velocity.move_toward(target_velocity, acceleration * delta)
+
+    if _player.is_on_floor() and Input.is_action_just_pressed("jump"):
+        radial_speed = JUMP_SPEED
+
+    radial_speed -= GRAVITY * delta
+    _player.velocity = tangent_velocity + up * radial_speed
+    _player.move_and_slide()
+
+
+func _align_player_to_planet(up: Vector3) -> void:
+    var forward := -_player.global_basis.z
+    forward = (forward - up * forward.dot(up)).normalized()
+    if forward.length_squared() < 0.001:
+        forward = up.cross(Vector3.RIGHT).normalized()
+    _player.global_basis = Basis.looking_at(forward, up).orthonormalized()
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+    if event is InputEventKey and event.pressed and not event.echo:
+        if event.keycode == KEY_F3:
+            var status_format := (
+                "Player position=%s | altitude=%.2f | velocity=%.2f | fps=%d"
+            )
+            print(
+                status_format % [
+                    _player.global_position,
+                    _player.global_position.distance_to(PLANET_CENTER) - PLANET_RADIUS,
+                    _player.velocity.length(),
+                    Engine.get_frames_per_second()
+                ]
+            )
+
+
+func _configure_input() -> void:
+    _add_key_action("move_forward", KEY_W)
+    _add_key_action("move_back", KEY_S)
+    _add_key_action("move_left", KEY_A)
+    _add_key_action("move_right", KEY_D)
+    _add_key_action("jump", KEY_SPACE)
+
+
+func _add_key_action(action_name: StringName, keycode: Key) -> void:
+    if not InputMap.has_action(action_name):
+        InputMap.add_action(action_name)
+    var event := InputEventKey.new()
+    event.physical_keycode = keycode
+    InputMap.action_add_event(action_name, event)
