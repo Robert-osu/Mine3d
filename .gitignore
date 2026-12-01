@@ -4,3 +4,6 @@
 
 FQ.md
 *help.md
+# Local Mine3d Transvoxel capture artifacts
+tools/transvoxel_prototype/captured_section.bin
+tools/transvoxel_prototype/captured_section.cfg
