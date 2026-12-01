@@ -106,6 +106,43 @@ Work through these stages in order. Each stage should be isolated, tested, and r
 - Keep the current section-based architecture initially.
 - Do not introduce a full terrain-system rewrite or LOD system as part of this stage.
 
+### Stage 5A — Smooth visual surface prototype (Voxel Tools)
+
+**Goal:** evaluate the ready-made Voxel Tools C++ Transvoxel mesher as a visual-only component for Mine3d. This is a controlled integration spike, not approval to replace the current terrain system.
+
+**Gameplay and architecture decisions (confirmed 2026-12-01):**
+
+- Mining remains strictly block-based: one mined cell is removed as a whole.
+- The visual surface may become continuous, rounded, and locally irregular around the resulting boundary. This first prototype does not promise physically smooth excavation or smooth collision.
+- `PlanetBlockStore`, block IDs, persistent block deltas, server-authoritative mining, and the existing network protocol remain the source of truth and must not be migrated to SDF.
+- Existing `VoxelCollision` remains unchanged initially. Record and inspect any visual/physics mismatch; do not silently replace collision behavior.
+- Keep Mine3d's chunk/section lifecycle and 8×8×8 section update granularity. Rebuild only affected sections and required neighbors.
+- Use Voxel Tools only as a meshing dependency/API where feasible. Do not adopt its terrain manager, storage, streaming, networking, or world ownership as part of this experiment.
+
+**Prototype sequence:**
+
+1. Pin and inspect a specific Voxel Tools release/commit and its MIT license. Verify the actual GDExtension package, supported platforms, Godot 4.7.2 compatibility, class registration, and runtime dependencies. Prefer the official prebuilt GDExtension; do not require a custom Godot engine build.
+2. Verify the exact `VoxelMesherTransvoxel` and `VoxelBuffer` API from that pinned version, including SDF channel format, mesher invocation, returned mesh/material behavior, thread-safety constraints, and padding requirements. Treat previously quoted API signatures and buffer dimensions as hypotheses until confirmed against source.
+3. Build a standalone test scene/project first. Feed a small synthetic block field into a temporary SDF buffer and call the ready-made mesher directly, without creating a `VoxelTerrain`.
+4. Implement/test the block-occupancy-to-SDF conversion. The conversion must produce meaningful signed distances and interpolated boundary values; do not merely map solid/air to two binary values. Keep this SDF transient and derived from authoritative block data.
+5. Test flat faces, corners, isolated blocks, narrow features, caves/overhangs, irregular noise, and mined-cell removal. Determine whether the resulting surface has the intended natural rocky appearance rather than an overly rounded blob.
+6. Test adjacent 8³ sections using the exact halo/padding required by the pinned mesher. Verify seam-free output, deterministic boundary samples, correct invalidation of neighboring sections, and no stale async result application.
+7. Only after the standalone test passes, integrate behind a feature flag into Mine3d's section meshing path. Preserve the current mesher as a fallback.
+8. Benchmark both meshers on identical captured section inputs. Record CPU time, allocations/memory, vertex and triangle counts, remesh latency after mining, and visual/collision discrepancies. Test both isolated mining and repeated edits.
+9. Test on the project's standard Godot 4.7.2 build and intended deployment platforms. Run existing headless/server and mining/streaming regression checks before considering adoption.
+
+**Acceptance criteria:**
+
+- Runs with the official standard Godot 4.7.2 build and the selected GDExtension package; no custom engine build required.
+- Existing block storage, save persistence, mining authority, and network protocol are unchanged.
+- A mined block disappears and the derived smooth visual surface updates correctly.
+- Neighboring section boundaries remain crack-free under generation, edits, unload/reload, and asynchronous rebuilds.
+- No regression in collision safety; any intentional visual/physics offset is measured and explicitly accepted.
+- Performance and memory costs are measured against the current GDScript mesher on the same workload. No performance improvement is assumed in advance.
+- The current mesher remains available until the candidate passes functional and performance acceptance.
+
+**Out of scope for this prototype:** smooth-volume mining, persistent SDF storage, SDF delta replication, replacement of `VoxelCollision`, LOD, planet/world-manager replacement, and network protocol changes.
+
 ### Stage 6 — Automated Performance and Regression Tests
 
 - Deterministic generation and stable world state.
@@ -180,11 +217,11 @@ No scheduler or terrain code has been changed as part of this audit.
 
 ## 9. Current task
 
-**Active stage:** Stage 1 — Chunk Scheduler.
+**Active stage:** Stage 5A — Smooth visual surface prototype (Voxel Tools Transvoxel).
 
-**Audit completed:** see § 7. Voxel Tools is the strongest off-the-shelf candidate for a controlled prototype; Kubik is the strongest source-code reference for scheduler patterns. No replacement is approved yet.
+**Confirmed behavior:** mining remains block-based; only the rendered surface is smoothed in this first experiment. Existing block storage, persistent deltas, server authority, network protocol, and custom collision remain unchanged.
 
-**Next action:** create an isolated Voxel Tools GDExtension spike (Godot 4.7.2 standard build), verify a spherical blocky generator and edit path, then benchmark against the current Mine3d baseline before deciding whether to adopt any part of it.
+**Next action:** audit the pinned Voxel Tools source and official GDExtension release for the exact Transvoxel API, SDF requirements, padding, thread-safety, Godot 4.7.2 compatibility, and build/package details. Then create a standalone minimal prototype before touching Mine3d runtime code.
 
 ## 10. Open decisions
 
@@ -193,3 +230,23 @@ Record answers here when confirmed by the project owner:
 - What should happen if a player reaches a location before its collision data is ready?
 - Should scheduler priority be based on the local player only, or on all relevant players on the server?
 - Which performance target (frame time, chunk-ready latency, maximum queue size) should be treated as the primary acceptance criterion?
+
+## 11. Voxel Tools smooth-mesher audit log
+
+### Scope and status (2026-12-01)
+
+This audit targets reuse of the ready-made C++ `VoxelMesherTransvoxel` as a visual mesher only. The earlier broad Voxel Tools evaluation in § 7 does not establish that the smooth mesher can directly consume Mine3d's binary block data.
+
+**Not yet verified against a pinned source revision:**
+
+- Exact GDScript class/method signatures and required arguments.
+- Whether direct mesher calls can safely run in Mine3d's current worker-thread jobs.
+- Exact SDF encoding, supported channel depth, and conversion semantics.
+- Exact buffer dimensions/halo convention for this mesher version (do not assume an 11³ buffer until confirmed).
+- Mesh surface/material layout and resource/thread ownership requirements.
+- Availability and compatibility of prebuilt GDExtension binaries for the project's target platforms and exact Godot 4.7.2 build.
+- Whether the extension can be used without its broader terrain/storage stack.
+
+**Key technical risk:** a signed-distance field derived from binary occupancy can smooth the boundary, but it does not automatically create rich geological detail. Noise/displacement must be deterministic in world coordinates and constrained so it does not introduce section seams, erase narrow features, or change the authoritative block topology. The prototype must compare a plain distance transform, controlled smoothing, and low-amplitude deterministic surface detail.
+
+**Decision gate:** no dependency is added to the main project and no existing mesher is replaced until the standalone prototype proves API/build compatibility, visual quality, seam correctness, safe async use, and acceptable measured cost.
