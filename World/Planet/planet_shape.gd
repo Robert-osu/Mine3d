@@ -97,10 +97,11 @@ static func is_base_solid(
 	if distance <= 0.000001:
 		return true
 
+	var inverse_distance_twice := 1.0 / sqrt(float(distance_squared_twice))
 	var elevation := surface_elevation(
-		float(dx) / float(distance_squared_twice) * 2.0,
-		float(dy) / float(distance_squared_twice) * 2.0,
-		float(dz) / float(distance_squared_twice) * 2.0,
+		float(dx) * inverse_distance_twice,
+		float(dy) * inverse_distance_twice,
+		float(dz) * inverse_distance_twice,
 		planet_radius
 	)
 	return distance <= planet_radius + elevation
