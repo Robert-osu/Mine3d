@@ -172,6 +172,43 @@ static func _build_section_buffer(
 	return buffer
 
 
+
+# Builds the Transvoxel input buffer from a captured authoritative occupancy
+# source. The source includes the radius-3 neighborhood around every mesher
+# sample, so the EDT never treats a cropped edge as artificial empty space.
+static func build_captured_section_buffer(
+	occupancy: PackedByteArray,
+	source_size: int,
+	buffer_size: int
+) -> Object:
+	var expected_source_size := buffer_size + SDF_SEARCH_RADIUS * 2
+	if source_size != expected_source_size or occupancy.size() != source_size * source_size * source_size:
+		push_error("Captured occupancy dimensions do not match the expected SDF halo.")
+		return null
+
+	var to_solid := _edt_squared_distance(occupancy, source_size, true)
+	var to_air := _edt_squared_distance(occupancy, source_size, false)
+	var buffer: Object = ClassDB.instantiate("VoxelBuffer")
+	buffer.call("create", buffer_size, buffer_size, buffer_size)
+	buffer.call("set_channel_depth", CHANNEL_SDF, DEPTH_32_BIT)
+
+	for z in range(buffer_size):
+		for y in range(buffer_size):
+			for x in range(buffer_size):
+				var sx := x + SDF_SEARCH_RADIUS
+				var sy := y + SDF_SEARCH_RADIUS
+				var sz := z + SDF_SEARCH_RADIUS
+				var source_index := _volume_index(sx, sy, sz, source_size)
+				var is_solid := occupancy[source_index] != 0
+				var squared_distance: float = to_air[source_index] if is_solid else to_solid[source_index]
+				var distance := 3.5
+				if squared_distance <= float(SDF_SEARCH_RADIUS * SDF_SEARCH_RADIUS):
+					distance = maxf(0.001, sqrt(squared_distance) - 0.5)
+				var value := -distance if is_solid else distance
+				buffer.call("set_voxel_f", value, x, y, z, CHANNEL_SDF)
+	return buffer
+
+
 static func _read_global_sample(
 	buffer: Object,
 	section_origin: Vector3i,
