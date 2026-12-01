@@ -138,7 +138,7 @@ func _capture_planet_patch() -> void:
 		quit(1)
 		return
 
-	print("--- Mine3d tangent patch capture ---")
+	print("--- Mine3d 3D surface volume capture ---")
 	print("Planet | scale=%d | size=%d | radius=%.1f" % [CAPTURE_PLANET_SCALE, int(planet.SIZE), float(planet.RADIUS)])
 	print("Patch origin | %s | %dx%dx%d sections | patch=%dx%dx%d blocks" % [
 		str(patch_origin), PATCH_SECTIONS_X, PATCH_SECTIONS_Y, PATCH_SECTIONS_Z,
