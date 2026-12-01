@@ -37,6 +37,14 @@ func predict_requests(
 				mining_distance
 			)
 
+		# Локально убираем блок сразу; сервер остаётся единственным
+		# источником подтверждённого состояния мира.
+		if (
+			predicted_cell != INVALID_MINED_CELL
+			and not current_planet.destroy_block(predicted_cell, true)
+		):
+			predicted_cell = INVALID_MINED_CELL
+
 		pending_predictions[Vector2i(sequence, request_index)] = {
 			"cell": predicted_cell
 		}
@@ -95,7 +103,7 @@ func apply_block_destroyed(
 ) -> void:
 
 	if not current_planet.is_block_destroyed(cell):
-		current_planet.destroy_block(cell)
+		current_planet.destroy_block(cell, true)
 
 
 func apply_mining_result(
@@ -105,14 +113,30 @@ func apply_mining_result(
 	server_cell: Vector3i
 ) -> void:
 
-	pending_predictions.erase(Vector2i(sequence, request_index))
+	var prediction_key := Vector2i(sequence, request_index)
+	var prediction: Dictionary = pending_predictions.get(
+		prediction_key,
+		{"cell": INVALID_MINED_CELL}
+	)
+	pending_predictions.erase(prediction_key)
 
-	# Only the server decides which block was actually mined.
+	var predicted_cell: Vector3i = prediction["cell"]
+
+	# Если сервер отклонил удар или выбрал другую ячейку,
+	# возвращаем локально предсказанный блок.
+	if (
+		predicted_cell != INVALID_MINED_CELL
+		and predicted_cell != server_cell
+		and current_planet.is_block_destroyed(predicted_cell)
+	):
+		current_planet.restore_block(predicted_cell, true)
+
+	# Сервер подтверждает окончательную ячейку добычи.
 	if (
 		server_cell != INVALID_MINED_CELL
 		and not current_planet.is_block_destroyed(server_cell)
 	):
-		current_planet.destroy_block(server_cell)
+		current_planet.destroy_block(server_cell, true)
 
 
 func reject_sequence(sequence: int) -> void:
