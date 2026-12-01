@@ -105,7 +105,7 @@ func _rebuild_mesh() -> void:
     var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 
     print(
-        "Mesh rebuilt | mined_cell=%s | occupancy=%.2f ms | SDF=%.2f ms "
+        "Mesh rebuilt | mined=%s | occupancy=%.2f ms | SDF=%.2f ms "
         + "| Transvoxel=%.2f ms | vertices=%d | triangles=%d"
         % [
             str(_mined),
