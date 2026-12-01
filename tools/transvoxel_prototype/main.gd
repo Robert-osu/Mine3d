@@ -27,7 +27,9 @@ var _captured_source_size := 0
 var _captured_buffer_size := 0
 var _captured_section_origin := Vector3i.ZERO
 var _captured_section_size := 8
-var _captured_patch_sections := 1
+var _captured_patch_sections_x := 1
+var _captured_patch_sections_y := 1
+var _captured_patch_sections_z := 1
 
 
 func _ready() -> void:
@@ -90,8 +92,10 @@ func _load_capture() -> bool:
 	_captured_buffer_size = int(config.get_value("capture", "buffer_size", 0))
 	_captured_section_origin = config.get_value("capture", "section_origin", Vector3i.ZERO)
 	_captured_section_size = int(config.get_value("capture", "section_size", 8))
-	_captured_patch_sections = int(config.get_value("capture", "patch_sections", 1))
-	var tile_count := _captured_patch_sections * _captured_patch_sections
+	_captured_patch_sections_x = int(config.get_value("capture", "patch_sections_x", 1))
+	_captured_patch_sections_y = int(config.get_value("capture", "patch_sections_y", 1))
+	_captured_patch_sections_z = int(config.get_value("capture", "patch_sections_z", 1))
+	var tile_count := _captured_patch_sections_x * _captured_patch_sections_y * _captured_patch_sections_z
 	var expected_size := _captured_source_size * _captured_source_size * _captured_source_size * tile_count
 
 	var file := FileAccess.open(CAPTURE_DATA_PATH, FileAccess.READ)
@@ -101,10 +105,13 @@ func _load_capture() -> bool:
 
 	_captured_occupancy = file.get_buffer(expected_size)
 	file.close()
-	print("Loaded Mine3d capture | origin=%s | patch=%dx%d sections (%dx%d blocks) | per-section source=%d³" % [
-		str(_captured_section_origin), _captured_patch_sections, _captured_patch_sections,
-		_captured_patch_sections * _captured_section_size,
-		_captured_patch_sections * _captured_section_size, _captured_source_size
+	print("Loaded Mine3d capture | origin=%s | patch=%dx%dx%d sections (%dx%dx%d blocks) | per-section source=%d³" % [
+		str(_captured_section_origin),
+		_captured_patch_sections_x, _captured_patch_sections_y, _captured_patch_sections_z,
+		_captured_patch_sections_x * _captured_section_size,
+		_captured_patch_sections_y * _captured_section_size,
+		_captured_patch_sections_z * _captured_section_size,
+		_captured_source_size
 	])
 	return true
 
@@ -189,30 +196,31 @@ func _rebuild_captured_patch() -> void:
 	var total_triangles := 0
 	var empty_sections := 0
 
-	for tile_z in range(_captured_patch_sections):
-		for tile_y in range(_captured_patch_sections):
-			var tile_index := tile_z * _captured_patch_sections + tile_y
-			var start := tile_index * tile_volume
-			var tile_occupancy := _captured_occupancy.slice(start, start + tile_volume)
-			var sdf_started := Time.get_ticks_usec()
-			var voxel_buffer: Object = SECTION_SDF_TEST.build_captured_section_buffer(
-				tile_occupancy, _captured_source_size, _captured_buffer_size
-			)
-			sdf_usec += Time.get_ticks_usec() - sdf_started
+	for tile_z in range(_captured_patch_sections_z):
+		for tile_y in range(_captured_patch_sections_y):
+			for tile_x in range(_captured_patch_sections_x):
+				var tile_index := (tile_z * _captured_patch_sections_y + tile_y) * _captured_patch_sections_x + tile_x
+				var start := tile_index * tile_volume
+				var tile_occupancy := _captured_occupancy.slice(start, start + tile_volume)
+				var sdf_started := Time.get_ticks_usec()
+				var voxel_buffer: Object = SECTION_SDF_TEST.build_captured_section_buffer(
+					tile_occupancy, _captured_source_size, _captured_buffer_size
+				)
+				sdf_usec += Time.get_ticks_usec() - sdf_started
 
-			var mesh_started := Time.get_ticks_usec()
-			var section_mesh: Mesh = _mesher.call("build_mesh", voxel_buffer, [])
-			meshing_usec += Time.get_ticks_usec() - mesh_started
-			if section_mesh == null or section_mesh.get_surface_count() == 0:
-				empty_sections += 1
-				continue
+				var mesh_started := Time.get_ticks_usec()
+				var section_mesh: Mesh = _mesher.call("build_mesh", voxel_buffer, [])
+				meshing_usec += Time.get_ticks_usec() - mesh_started
+				if section_mesh == null or section_mesh.get_surface_count() == 0:
+					empty_sections += 1
+					continue
 
-			var offset := Vector3(
-				0.0,
-				float(tile_y * _captured_section_size),
-				float(tile_z * _captured_section_size)
-			)
-			for surface_index in range(section_mesh.get_surface_count()):
+				var offset := Vector3(
+					float(tile_x * _captured_section_size),
+					float(tile_y * _captured_section_size),
+					float(tile_z * _captured_section_size)
+				)
+				for surface_index in range(section_mesh.get_surface_count()):
 				var source_arrays: Array = section_mesh.surface_get_arrays(surface_index)
 				var arrays: Array = []
 				arrays.resize(Mesh.ARRAY_MAX)
@@ -249,9 +257,9 @@ func _rebuild_captured_patch() -> void:
 		return
 
 	print("Captured patch mesh | sections=%d | empty=%d | size=%dx%d blocks | SDF=%.2f ms | Transvoxel=%.2f ms | vertices=%d | triangles=%d" % [
-		_captured_patch_sections * _captured_patch_sections, empty_sections,
-		_captured_patch_sections * _captured_section_size,
-		_captured_patch_sections * _captured_section_size,
+		_captured_patch_sections_x * _captured_patch_sections_y * _captured_patch_sections_z, empty_sections,
+		_captured_patch_sections_x * _captured_section_size,
+		_captured_patch_sections_y * _captured_section_size,
 		float(sdf_usec) / 1000.0, float(meshing_usec) / 1000.0,
 		total_vertices, total_triangles
 	])
