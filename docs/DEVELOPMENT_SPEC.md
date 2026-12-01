@@ -618,3 +618,18 @@ The new path checks for an exposed face first, then loads/creates that section's
 This optimization applies only to initial chunk generation. It does not alter section rebuild behavior after mining, temporary boundary faces, collision generation for visible faces, or the canonical terrain shape.
 
 **Validation required on Godot 4.7.2:** compare a fresh surface load before/after; verify the visible terrain and collision are unchanged, the number of pending initial sections drops substantially, empty interior chunks become generated without mesh installation, and mining at chunk/section boundaries still exposes neighboring faces. Record generated chunks and pending initial sections over the first 10 seconds. No local runtime result is claimed by this commit.
+
+
+### Surface streaming: bypass guaranteed-solid and guaranteed-empty chunks (2026-12-01)
+
+The previous initial-mesh optimization removed empty section records, but did not remove the dominant work for chunks whose entire AABB is deep inside the planet. Such chunks still ran a full `34³` occupancy scan and a `32³` face scan before producing no visible geometry.
+
+Chunk streaming now distinguishes three cases using conservative AABB-to-planet-center distance bounds and the terrain's declared minimum/maximum surface radii:
+
+- **Surface-intersecting chunk:** the AABB overlaps the possible terrain shell. Queue normal background occupancy and mesh generation.
+- **Guaranteed solid-core chunk:** the farthest AABB point is no farther than the minimum possible surface radius. Keep the logical chunk in `planet.chunks`, but mark it generated immediately without initial mesh/collision work. This is important: interior chunks must remain available so mining can expose cavities and later section rebuilds can create their visible faces.
+- **Guaranteed empty chunk:** the closest AABB point is farther than the maximum possible surface radius. Keep it as an already-generated empty chunk; do not scan it.
+
+The normal load-radius test still includes logical chunks inside the planet, so this optimization does not remove the ability to dig inward. It only skips initial visual generation where the occupancy is guaranteed uniform. Chunks that intersect the conservative terrain shell continue through the existing exact occupancy and mesh path.
+
+Validation on Godot 4.7.2 is still required: check that the chunk queue and active chunk workers fall sharply on initial spawn; confirm the surface appears normally; dig inward across a chunk boundary and verify the next interior chunk can produce cavity walls and collision; verify air chunks above the surface do not trigger worker scans. No runtime result is claimed by this change.
