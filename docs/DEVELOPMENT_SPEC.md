@@ -221,7 +221,7 @@ No scheduler or terrain code has been changed as part of this audit.
 
 **Confirmed behavior:** mining remains block-based; only the rendered surface is smoothed in this first experiment. Existing block storage, persistent deltas, server authority, network protocol, and custom collision remain unchanged.
 
-**Next action:** run the standalone harness in `tools/transvoxel_prototype/` with the official v1.7x GDExtension on Godot 4.7.2. The harness now includes analytic SDF fixtures (plane, isolated cell, one-cell wall) and an adjacent-section shared-input-sample comparison using runtime-reported Transvoxel padding. Verify these checks locally, then add actual mesh-boundary comparison and an EDT converter benchmark against the bounded nearest-opposite baseline. Do not integrate into Mine3d runtime until the geometric seam tests and performance comparison pass.
+**Next action:** run the standalone harness in `tools/transvoxel_prototype/` with the official v1.7x GDExtension on Godot 4.7.2. The harness includes analytic SDF fixtures (plane, isolated cell, one-cell wall), an adjacent-section shared-input-sample comparison, and a generated boundary-vertex comparison using runtime-reported Transvoxel padding. Run these checks locally on Godot 4.7.2 and inspect any boundary mismatch before proceeding. Next, add an EDT converter benchmark against the bounded nearest-opposite baseline, then feed captured Mine3d occupancy into the harness. Do not integrate into Mine3d runtime until the geometric seam tests and performance comparison pass.
 
 ## 10. Open decisions
 
