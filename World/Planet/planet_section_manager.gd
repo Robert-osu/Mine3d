@@ -16,6 +16,12 @@ var completed_section_data: Dictionary = {}
 var section_mutex: Mutex
 var next_section_request_id: int = 0
 
+# Установка результатов ограничена отдельным бюджетом главного потока.
+const MAX_SECTION_INSTALLS_PER_FRAME: int = 2
+var mesh_install_time_ms: float = 0.0
+var collision_install_time_ms: float = 0.0
+var installed_sections_last_frame: int = 0
+
 func _init(planet_node) -> void:
     planet = planet_node
     section_mutex = Mutex.new()
@@ -126,9 +132,45 @@ func rebuild_section_immediately(
     )
     return true
 
+func _sort_section_ids_near_player(a: Vector3i, b: Vector3i) -> bool:
+    var chunk_a := Vector3i(
+        floori(float(a.x) / planet.SECTIONS_PER_CHUNK),
+        floori(float(a.y) / planet.SECTIONS_PER_CHUNK),
+        floori(float(a.z) / planet.SECTIONS_PER_CHUNK)
+    )
+    var chunk_b := Vector3i(
+        floori(float(b.x) / planet.SECTIONS_PER_CHUNK),
+        floori(float(b.y) / planet.SECTIONS_PER_CHUNK),
+        floori(float(b.z) / planet.SECTIONS_PER_CHUNK)
+    )
+    var distance_a: int = planet.chunk_manager.chunk_priority_distance(chunk_a)
+    var distance_b: int = planet.chunk_manager.chunk_priority_distance(chunk_b)
+    if distance_a != distance_b:
+        return distance_a < distance_b
+
+    # При равном расстоянии приоритет получает секция, центр которой ближе
+    # к центру ближайшего игрока, а не просто первая в словаре.
+    var local_a := Vector3(
+        posmod(a.x, planet.SECTIONS_PER_CHUNK),
+        posmod(a.y, planet.SECTIONS_PER_CHUNK),
+        posmod(a.z, planet.SECTIONS_PER_CHUNK)
+    )
+    var local_b := Vector3(
+        posmod(b.x, planet.SECTIONS_PER_CHUNK),
+        posmod(b.y, planet.SECTIONS_PER_CHUNK),
+        posmod(b.z, planet.SECTIONS_PER_CHUNK)
+    )
+    var center := Vector3.ONE * (planet.SECTIONS_PER_CHUNK * 0.5)
+    return local_a.distance_squared_to(center) < local_b.distance_squared_to(center)
+
+
 func start_section_jobs() -> void:
     var started: int = 0
-    
+
+    # Сначала запускаем секции ближе к игроку. Пересортировка ограничена
+    # только очередью ожидающих секций; уже запущенные Worker задачи не трогаем.
+    section_queue.sort_custom(_sort_section_ids_near_player)
+
     # Проверяем не больше тех секций, которые были в очереди
     # в начале вызова. Это защищает от бесконечного перебора.
     var sections_to_check: int = section_queue.size()
@@ -273,32 +315,40 @@ func collect_finished_section_tasks() -> void:
             section_queue.append(section_id)
 
 func apply_completed_section_data() -> void:
-    section_mutex.lock()
+    installed_sections_last_frame = 0
+    var install_budget: int = MAX_SECTION_INSTALLS_PER_FRAME
 
-    if completed_section_data.is_empty():
+    while install_budget > 0:
+        section_mutex.lock()
+        if completed_section_data.is_empty():
+            section_mutex.unlock()
+            break
+
+        # Не извлекаем весь словарь: оставшиеся результаты сохраняются
+        # на следующий кадр и не создают длинный единичный hitch.
+        var best_request_id: int = -1
+        var best_priority: int = 2147483647
+        for request_variant in completed_section_data:
+            var candidate: Dictionary = completed_section_data[request_variant]
+            var candidate_chunk: Vector3i = candidate["chunk_key"]
+            var priority: int = planet.chunk_manager.chunk_priority_distance(candidate_chunk)
+            if priority < best_priority:
+                best_priority = priority
+                best_request_id = int(request_variant)
+
+        var result: Dictionary = completed_section_data[best_request_id]
+        completed_section_data.erase(best_request_id)
         section_mutex.unlock()
-        return
-
-    var results: Array = completed_section_data.values()
-    completed_section_data.clear()
-
-    section_mutex.unlock()
-
-    for result: Dictionary in results:
 
         var section_id: Vector3i = result["section_id"]
         var request_id: int = int(result["request_id"])
 
-        # Проверяем, что это всё ещё актуальный запрос.
         if active_section_requests.get(section_id, -1) != request_id:
             continue
 
         active_section_requests.erase(section_id)
 
-        var current_version: int = int(
-            section_versions.get(section_id, -1)
-        )
-        # Пока поток работал, блоки могли измениться.
+        var current_version: int = int(section_versions.get(section_id, -1))
         if int(result["version"]) != current_version:
             continue
 
@@ -309,21 +359,22 @@ func apply_completed_section_data() -> void:
             continue
 
         var chunk_data: Dictionary = planet.chunks[chunk_key]
-
         if not bool(chunk_data.get("generated", false)):
             continue
 
-        planet._clear_temporary_section_faces(
-            chunk_key,
-            section_key
-        )
-
+        var install_started_usec: int = Time.get_ticks_usec()
+        planet._clear_temporary_section_faces(chunk_key, section_key)
         planet._finish_section_geometry(
             chunk_key,
             section_key,
             result["vertices"],
             result["normals"]
         )
+        mesh_install_time_ms += float(Time.get_ticks_usec() - install_started_usec) / 1000.0
+
+        installed_sections_last_frame += 1
+        install_budget -= 1
+
 
 func create_section_snapshot(
     chunk_key: Vector3i,
@@ -395,5 +446,8 @@ func get_debug_stats() -> Dictionary:
         "queued": queued_sections.size(),
         "worker_tasks": section_worker_task_ids.size(),
         "active_requests": active_section_requests.size(),
-        "waiting_results": get_waiting_result_count()
+        "waiting_results": get_waiting_result_count(),
+        "mesh_install_ms_total": mesh_install_time_ms,
+        "collision_install_ms_total": collision_install_time_ms,
+        "installed_last_frame": installed_sections_last_frame
     }
