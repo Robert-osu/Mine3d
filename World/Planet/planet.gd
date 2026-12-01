@@ -390,6 +390,14 @@ func apply_completed_chunk_data() -> void:
     var section_build_data: Dictionary = result["section_build_data"]
     var cache_signature: String = str(result["cache_signature"])
 
+    # Если данные мира изменились, пока worker строил чанк, не применяем устаревший меш.
+    var current_signature: String = geometry_cache.make_signature(
+        create_chunk_delta_snapshot(key)
+    )
+    if current_signature != cache_signature:
+        chunk_manager.enqueue_chunk(key, true)
+        return
+
     # Сохраняем чистый результат worker до установки Mesh/Collision в SceneTree.
     geometry_cache.store_chunk(
         key,
