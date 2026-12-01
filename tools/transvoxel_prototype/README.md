@@ -25,6 +25,7 @@ Controls:
 - **WASD** — move
 - **Mouse** — camera
 - **Space** — jump
+- **F** — toggle flashlight
 - **Escape** — release mouse; click to capture again
 - **F3** — print player coordinates, altitude, speed, and FPS
 
