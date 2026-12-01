@@ -49,6 +49,7 @@ static func _test_adjacent_sections(mesher: Object) -> void:
 	var minimum_padding := int(mesher.call("get_minimum_padding"))
 	var maximum_padding := int(mesher.call("get_maximum_padding"))
 	var buffer_size := SECTION_SIZE + minimum_padding + maximum_padding
+	print("SDF source | size=%d³ | occupancy halo=%d | cropped mesher input=%d³" % [buffer_size + SDF_SEARCH_RADIUS * 2, SDF_SEARCH_RADIUS, buffer_size])
 	var left_origin := Vector3i(8, 15, 15)
 	var right_origin := Vector3i(16, 15, 15)
 	var left_buffer := _build_section_buffer(left_origin, minimum_padding, buffer_size)
