@@ -24,6 +24,8 @@ var _unshaded_view := true
 var _captured_mode := false
 var _captured_occupancy := PackedByteArray()
 var _captured_source_size := 0
+var _captured_source_dimensions := Vector3i.ZERO
+var _captured_source_origin := Vector3i.ZERO
 var _captured_buffer_size := 0
 var _captured_section_origin := Vector3i.ZERO
 var _captured_section_size := 8
@@ -89,29 +91,34 @@ func _load_capture() -> bool:
 		return false
 
 	_captured_source_size = int(config.get_value("capture", "source_size", 0))
+	_captured_source_dimensions = Vector3i(
+		int(config.get_value("capture", "source_size_x", 0)),
+		int(config.get_value("capture", "source_size_y", 0)),
+		int(config.get_value("capture", "source_size_z", 0))
+	)
+	_captured_source_origin = config.get_value("capture", "source_origin", Vector3i.ZERO)
 	_captured_buffer_size = int(config.get_value("capture", "buffer_size", 0))
 	_captured_section_origin = config.get_value("capture", "section_origin", Vector3i.ZERO)
 	_captured_section_size = int(config.get_value("capture", "section_size", 8))
 	_captured_patch_sections_x = int(config.get_value("capture", "patch_sections_x", 1))
 	_captured_patch_sections_y = int(config.get_value("capture", "patch_sections_y", 1))
 	_captured_patch_sections_z = int(config.get_value("capture", "patch_sections_z", 1))
-	var tile_count := _captured_patch_sections_x * _captured_patch_sections_y * _captured_patch_sections_z
-	var expected_size := _captured_source_size * _captured_source_size * _captured_source_size * tile_count
+	var expected_size := _captured_source_dimensions.x * _captured_source_dimensions.y * _captured_source_dimensions.z
 
 	var file := FileAccess.open(CAPTURE_DATA_PATH, FileAccess.READ)
-	if file == null or _captured_source_size <= 0 or file.get_length() != expected_size:
+	if file == null or _captured_source_dimensions.x <= 0 or expected_size <= 0 or file.get_length() != expected_size:
 		push_warning("Captured occupancy data is missing or has an invalid size; using synthetic fixture.")
 		return false
 
 	_captured_occupancy = file.get_buffer(expected_size)
 	file.close()
-	print("Loaded Mine3d capture | origin=%s | patch=%dx%dx%d sections (%dx%dx%d blocks) | per-section source=%d³" % [
+	print("Loaded Mine3d capture | origin=%s | patch=%dx%dx%d sections (%dx%dx%d blocks) | global source=%dx%dx%d" % [
 		str(_captured_section_origin),
 		_captured_patch_sections_x, _captured_patch_sections_y, _captured_patch_sections_z,
 		_captured_patch_sections_x * _captured_section_size,
 		_captured_patch_sections_y * _captured_section_size,
 		_captured_patch_sections_z * _captured_section_size,
-		_captured_source_size
+		_captured_source_dimensions.x, _captured_source_dimensions.y, _captured_source_dimensions.z
 	])
 	return true
 
@@ -192,8 +199,18 @@ func _rebuild_mesh() -> void:
 
 func _rebuild_captured_patch() -> void:
 	var combined_mesh := ArrayMesh.new()
-	var tile_volume := _captured_source_size * _captured_source_size * _captured_source_size
-	var sdf_usec := 0
+	var sdf_started := Time.get_ticks_usec()
+	var section_buffers: Array = SECTION_SDF_TEST.build_captured_patch_buffers(
+		_captured_occupancy,
+		_captured_source_dimensions,
+		_captured_source_origin,
+		_captured_section_origin,
+		Vector3i(_captured_patch_sections_x, _captured_patch_sections_y, _captured_patch_sections_z),
+		_captured_section_size,
+		_captured_buffer_size,
+		1
+	)
+	var sdf_usec := Time.get_ticks_usec() - sdf_started
 	var meshing_usec := 0
 	var total_vertices := 0
 	var total_triangles := 0
@@ -203,14 +220,7 @@ func _rebuild_captured_patch() -> void:
 		for tile_y in range(_captured_patch_sections_y):
 			for tile_x in range(_captured_patch_sections_x):
 				var tile_index := (tile_z * _captured_patch_sections_y + tile_y) * _captured_patch_sections_x + tile_x
-				var start := tile_index * tile_volume
-				var tile_occupancy := _captured_occupancy.slice(start, start + tile_volume)
-				var sdf_started := Time.get_ticks_usec()
-				var voxel_buffer: Object = SECTION_SDF_TEST.build_captured_section_buffer(
-					tile_occupancy, _captured_source_size, _captured_buffer_size
-				)
-				sdf_usec += Time.get_ticks_usec() - sdf_started
-
+				var voxel_buffer: Object = section_buffers[tile_index]
 				var mesh_started := Time.get_ticks_usec()
 				var section_mesh: Mesh = _mesher.call("build_mesh", voxel_buffer, [])
 				meshing_usec += Time.get_ticks_usec() - mesh_started
@@ -227,9 +237,6 @@ func _rebuild_captured_patch() -> void:
 					var source_arrays: Array = section_mesh.surface_get_arrays(surface_index)
 					var arrays: Array = []
 					arrays.resize(Mesh.ARRAY_MAX)
-					# Copy only standard mesh attributes. VoxelMesherTransvoxel may expose
-					# custom channels with format metadata that cannot be inferred when
-					# rebuilding a combined ArrayMesh through add_surface_from_arrays().
 					for array_index in [
 						Mesh.ARRAY_VERTEX,
 						Mesh.ARRAY_NORMAL,
@@ -242,7 +249,6 @@ func _rebuild_captured_patch() -> void:
 						Mesh.ARRAY_INDEX
 					]:
 						arrays[array_index] = source_arrays[array_index]
-
 					var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 					for vertex_index in range(vertices.size()):
 						vertices[vertex_index] += offset
