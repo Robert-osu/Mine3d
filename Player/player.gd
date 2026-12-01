@@ -16,7 +16,9 @@ var settings: GameSettings:
 var visual_rest_position := Vector3.ZERO
 var camera_rest_position := Vector3.ZERO
 
-const VISUAL_CORRECTION_SPEED := 12.0
+var visual_correction_speed: float:
+    get:
+        return settings.correction_smoothing
 const CONNECTION_TIMEOUT_MSEC: int = 30000
 
 var heading := Vector3.FORWARD
@@ -197,7 +199,7 @@ func _physics_process(delta: float) -> void:
     if is_remote:
         return
 
-    var weight := 1.0 - exp(-VISUAL_CORRECTION_SPEED * delta)
+    var weight := 1.0 - exp(-visual_correction_speed * delta)
 
     visual.position = visual.position.lerp(
         visual_rest_position,
