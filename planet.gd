@@ -671,7 +671,10 @@ func is_solid(x: int, y: int, z: int) -> bool:
 
 
 
-func destroy_block(cell: Vector3i) -> bool:
+func destroy_block(
+    cell: Vector3i,
+    immediate_visual: bool = false
+) -> bool:
     if not is_solid(cell.x, cell.y, cell.z):
         return false
 
@@ -680,10 +683,19 @@ func destroy_block(cell: Vector3i) -> bool:
     var chunk_key := index_to_chunk(cell)
     var section_key := get_section_key(cell)
 
-    # Перестраиваем секцию разрушенного блока.
-    rebuild_section_geometry(chunk_key, section_key)
+    # При локальном предсказании сразу обновляем только одну секцию 8×8×8.
+    # Серверная добыча и обычные обновления остаются асинхронными.
+    var rebuilt_immediately := false
+    if immediate_visual:
+        rebuilt_immediately = section_manager.rebuild_section_immediately(
+            chunk_key,
+            section_key
+        )
 
-    # Открываем грани соседних блоков немедленно.
+    if not rebuilt_immediately:
+        rebuild_section_geometry(chunk_key, section_key)
+
+    # Открываем грани соседних секций временной геометрией.
     for direction_index in range(6):
         var direction: Vector3i = DIRECTIONS[direction_index]
         var neighbor := cell + direction
@@ -701,19 +713,24 @@ func destroy_block(cell: Vector3i) -> bool:
         # Грань соседа, направленная к разрушенному блоку.
         var face_index: int = direction_index ^ 1
 
-        _add_temporary_face(
-            neighbor_chunk,
-            neighbor_section,
-            neighbor,
-            face_index
+        # Внутри синхронно обновлённой секции открытая грань уже есть.
+        # Временный меш нужен только для соседних секций, пока они перестраиваются.
+        var same_section := (
+            neighbor_chunk == chunk_key
+            and neighbor_section == section_key
         )
+
+        if not same_section or not rebuilt_immediately:
+            _add_temporary_face(
+                neighbor_chunk,
+                neighbor_section,
+                neighbor,
+                face_index
+            )
 
         # Если сосед находится в другой секции,
         # ставим её на фоновую перестройку.
-        if (
-            neighbor_chunk != chunk_key
-            or neighbor_section != section_key
-        ):
+        if not same_section:
             rebuild_section_geometry(
                 neighbor_chunk,
                 neighbor_section
@@ -916,7 +933,10 @@ func set_block_destroyed(cell: Vector3i) -> void:
     block_store.set_destroyed(cell)
 
 
-func restore_block(cell: Vector3i) -> bool:
+func restore_block(
+    cell: Vector3i,
+    immediate_visual: bool = false
+) -> bool:
     # Используется для отмены клиентского предсказания,
     # если сервер отклонил добычу или выбрал другую ячейку.
     if not block_store.restore_destroyed(cell):
@@ -949,7 +969,21 @@ func restore_block(cell: Vector3i) -> bool:
             continue
 
         queued_sections_to_rebuild[section_id_to_rebuild] = true
-        rebuild_section_geometry(chunk_key, section_key)
+
+        if (
+            immediate_visual
+            and section_id_to_rebuild == make_section_id(
+                index_to_chunk(cell),
+                get_section_key(cell)
+            )
+        ):
+            if not section_manager.rebuild_section_immediately(
+                chunk_key,
+                section_key
+            ):
+                rebuild_section_geometry(chunk_key, section_key)
+        else:
+            rebuild_section_geometry(chunk_key, section_key)
 
     return true
 
