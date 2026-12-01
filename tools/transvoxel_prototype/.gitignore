@@ -1,0 +1,3 @@
+# Copy the official Voxel Tools GDExtension here locally.
+# Do not commit prebuilt platform binaries.
+addons/zylann.voxel/
