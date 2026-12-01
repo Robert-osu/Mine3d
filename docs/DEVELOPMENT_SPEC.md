@@ -496,3 +496,42 @@ The user supplied a screenshot of the viewer. It shows a mostly uniform tan patc
 **Confirmed direction for the next isolated experiment:** create large-scale natural planetary irregularity rather than trying to obtain it by changing the smoothing settings. Explore at least three spatial scales: broad low-frequency forms that visibly change the planet silhouette; medium-scale ridges, valleys, and escarpments; and restrained fine surface detail. Parameter values are not yet selected. Shape variation must affect the authoritative world shape, not just the visual SDF. Before production adoption, one deterministic world-coordinate shape/occupancy function must be shared by rendering, collision, chunk/section generation, mining validation, and persistence-related world queries. Keep the existing runtime unchanged while the prototype is evaluated.
 
 The global SDF optimization and its reported tests do not constitute approval to integrate Transvoxel or procedural shape variation into production.
+
+### Canonical occupancy audit before planetary-shape deformation (2026-12-01)
+
+The active `feature/transvoxel-visual-prototype` branch was audited before changing the spherical base-shape formula.
+
+#### Current occupancy call paths
+
+- `Planet.is_solid(x, y, z)` is the correct canonical query for a cell: it checks bounds, the spherical base shape, and then `PlanetBlockStore.is_destroyed_at()`.
+- Mining ray traversal (`Planet.get_mined_cell()`) queries `Planet.is_solid()`; `Planet.destroy_block()` validates the target through the same query before writing the persistent destroyed-cell delta. Server mining delegates to these Planet methods.
+- `Network/Modules/VoxelCollision.gd` routes capsule overlap, support, and exposed-face checks through `_is_solid_cached()`, which calls `Planet.is_solid()`. Collision therefore already follows the canonical query.
+- Two geometry paths duplicate the base sphere formula and apply destroyed deltas separately:
+  - `World/Planet/planet_chunk_geometry.gd` builds the initial chunk occupancy snapshot on a worker from `planet_size`, `planet_radius`, and a delta snapshot.
+  - `World/Planet/planet_section_manager.gd:create_section_snapshot()` independently tests the sphere and reads `planet.block_store`.
+  These are the primary sources of occupancy divergence that must be removed or made to consume a canonical occupancy snapshot.
+- `Network/Network.gd:get_player_spawn_surface_point()` independently estimates the spherical surface and searches down a vertical column. This must be adapted to query the deformed occupancy rather than solve the old sphere equation.
+- `World/Planet/planet_chunk_manager.gd:chunk_intersects_planet()` uses the undeformed radius as a broad-phase chunk rejection test. It needs a conservative maximum shape radius (or another proven conservative bound) so raised terrain is not streamed out.
+- The smooth-surface capture must read `Planet.is_solid()`; it must never substitute a separate shape function after the canonical query.
+
+#### Persistence and multiplayer implications
+
+- `PlanetBlockStore` persists destroyed-cell deltas, not terrain parameters. The current repository has no separate planet-save metadata implementation in the audited paths.
+- `WorldNetwork` synchronizes destroyed-section deltas to joining clients. It does not currently transmit a terrain seed or shape configuration.
+- Therefore, the first canonical deformation implementation must use a fixed, versioned shape configuration shared by server and clients (including seed and algorithm version). Before worlds can use different generated shapes or survive algorithm changes, the shape configuration must be included in world metadata/save data and the initial network handshake. Existing destroyed-cell coordinates remain valid only when the same shape configuration is used.
+- The shape's maximum positive displacement must be bounded so the deformed volume remains inside the existing `SIZE³` coordinate domain, or the planet bounds and chunk coordinate system must be expanded deliberately.
+
+#### Required implementation sequence
+
+1. Define one deterministic, pure base-shape occupancy function in world-coordinate space. It returns base occupancy only; `Planet.is_solid()` remains responsible for bounds and destroyed-cell overrides.
+2. Refactor chunk initial generation and section snapshots so they consume that same occupancy definition. Preserve the worker rule: no SceneTree, physics, or mutable Godot resources in workers. Benchmark any move of occupancy sampling onto the main thread before accepting it.
+3. Replace spherical spawn placement with a deterministic search over canonical occupied cells and use the actual local surface direction for the spawn offset.
+4. Replace the chunk broad-phase sphere rejection with a conservative bound derived from the maximum allowed displacement.
+5. Verify server/client shape configuration agreement and record how the seed/version is persisted before enabling non-default worlds.
+6. Add regression tests comparing canonical occupancy against chunk snapshots, section snapshots, collision, mining validation, spawn selection, and unload/reload persistence. Only then capture the changed world through `Planet.is_solid()` and evaluate Transvoxel.
+
+#### Prototype correction
+
+The earlier capture-only radial shape helper did not include `PlanetBlockStore` edits and was not a valid Mine3d destructible-world demonstration. The capture utility has been corrected to use only `Planet.is_solid()`. `planet_shape_experiment.gd` remains an unused reference for the candidate multi-scale formula; it is not wired into the runtime or the capture path. Do not use its previous visual output as evidence that Mine3d mining, collision, or networking works on the deformed shape.
+
+No production occupancy, collision, mining, spawn, streaming, persistence, or network runtime code was changed by this audit.
