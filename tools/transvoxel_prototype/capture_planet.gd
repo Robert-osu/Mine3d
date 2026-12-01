@@ -147,7 +147,7 @@ func _capture_planet_patch() -> void:
 	print("Center section | %s" % str(center_section))
 	print("Transvoxel padding | minimum=%d maximum=%d" % [minimum_padding, maximum_padding])
 	print("Per-section occupancy | %d³ | SDF halo=%d | total sections=%d" % [
-		source_size, SDF_RADIUS, PATCH_SECTIONS * PATCH_SECTIONS
+		source_size, SDF_RADIUS, PATCH_SECTIONS_X * PATCH_SECTIONS_Y * PATCH_SECTIONS_Z
 	])
 	print("Solid samples | %d/%d" % [solid_count, occupancy.size()])
 	print("Wrote " + OUTPUT_DATA_PATH)
