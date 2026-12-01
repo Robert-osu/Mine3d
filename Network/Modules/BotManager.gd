@@ -7,6 +7,8 @@ const BOT_ID_START: int = -1000000
 
 var network: Node
 var agents: Dictionary = {}
+var sorted_agent_ids: Array[int] = []
+var agent_ids_dirty: bool = true
 var next_agent_index: int = 0
 var next_action_agent_index: int = 0
 var active_action_bot_id: int = 0
@@ -85,6 +87,7 @@ func create_bot_player(requested_name: String = "") -> int:
 
 	# Каждый ServerPlayer получает отдельный объект поведения и своё состояние.
 	agents[bot_id] = BotAgent.new(bot, network)
+	agent_ids_dirty = true
 
 	network.connected_players[bot_id] = {
 		"name": bot_name,
@@ -100,8 +103,7 @@ func update_agents(current_planet: Planet) -> void:
 	if agents.is_empty() or current_planet == null:
 		return
 
-	var agent_ids: Array = agents.keys()
-	agent_ids.sort()
+	var agent_ids: Array[int] = _get_sorted_agent_ids()
 
 	var agent_count: int = agent_ids.size()
 	var shared_budget_per_agent: int = maxi(
@@ -122,6 +124,7 @@ func update_agents(current_planet: Planet) -> void:
 		var bot_id: int = int(agent_ids[index])
 		if not network.server_players.has(bot_id):
 			agents.erase(bot_id)
+			agent_ids_dirty = true
 			continue
 
 		var agent: BotAgent = agents[bot_id]
@@ -150,8 +153,7 @@ func update_agents(current_planet: Planet) -> void:
 		active_action_end_tick = 0
 		return
 
-	var remaining_agent_ids: Array = agents.keys()
-	remaining_agent_ids.sort()
+	var remaining_agent_ids: Array[int] = _get_sorted_agent_ids()
 	var remaining_count: int = remaining_agent_ids.size()
 	if remaining_count == 0:
 		return
@@ -179,7 +181,18 @@ func update_agents(current_planet: Planet) -> void:
 
 
 func remove_agent(player_id: int) -> void:
-	agents.erase(player_id)
+	if agents.erase(player_id):
+		agent_ids_dirty = true
+
+
+func _get_sorted_agent_ids() -> Array[int]:
+	if agent_ids_dirty:
+		sorted_agent_ids.clear()
+		for agent_id in agents.keys():
+			sorted_agent_ids.append(int(agent_id))
+		sorted_agent_ids.sort()
+		agent_ids_dirty = false
+	return sorted_agent_ids
 
 
 func spawn_configured_bots_if_needed() -> void:
