@@ -10,7 +10,6 @@ const GRID_CENTER := Vector3(12.0, 12.0, 12.0)
 const BASE_RADIUS := 7.2
 const SDF_SEARCH_RADIUS := 3
 const SDF_CLAMP := 3.5
-
 const CHANNEL_SDF := 1
 const DEPTH_32_BIT := 2
 
@@ -27,6 +26,8 @@ var _captured_occupancy := PackedByteArray()
 var _captured_source_size := 0
 var _captured_buffer_size := 0
 var _captured_section_origin := Vector3i.ZERO
+var _captured_section_size := 8
+var _captured_patch_sections := 1
 
 
 func _ready() -> void:
@@ -65,7 +66,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_M:
 			if _captured_mode:
-				print("Captured Mine3d sample is read-only; recapture after changing the world.")
+				print("Captured Mine3d patch is read-only; recapture after changing the world.")
 				return
 			_mined = not _mined
 			_rebuild_mesh()
@@ -82,13 +83,16 @@ func _load_capture() -> bool:
 	var config := ConfigFile.new()
 	var config_error := config.load(CAPTURE_CONFIG_PATH)
 	if config_error != OK:
-		push_warning("Captured section metadata could not be loaded; using synthetic fixture.")
+		push_warning("Captured patch metadata could not be loaded; using synthetic fixture.")
 		return false
 
 	_captured_source_size = int(config.get_value("capture", "source_size", 0))
 	_captured_buffer_size = int(config.get_value("capture", "buffer_size", 0))
 	_captured_section_origin = config.get_value("capture", "section_origin", Vector3i.ZERO)
-	var expected_size := _captured_source_size * _captured_source_size * _captured_source_size
+	_captured_section_size = int(config.get_value("capture", "section_size", 8))
+	_captured_patch_sections = int(config.get_value("capture", "patch_sections", 1))
+	var tile_count := _captured_patch_sections * _captured_patch_sections
+	var expected_size := _captured_source_size * _captured_source_size * _captured_source_size * tile_count
 
 	var file := FileAccess.open(CAPTURE_DATA_PATH, FileAccess.READ)
 	if file == null or _captured_source_size <= 0 or file.get_length() != expected_size:
@@ -97,8 +101,10 @@ func _load_capture() -> bool:
 
 	_captured_occupancy = file.get_buffer(expected_size)
 	file.close()
-	print("Loaded Mine3d capture | section origin=%s | source=%d³ | mesher input=%d³" % [
-		str(_captured_section_origin), _captured_source_size, _captured_buffer_size
+	print("Loaded Mine3d capture | origin=%s | patch=%dx%d sections (%dx%d blocks) | per-section source=%d³" % [
+		str(_captured_section_origin), _captured_patch_sections, _captured_patch_sections,
+		_captured_patch_sections * _captured_section_size,
+		_captured_patch_sections * _captured_section_size, _captured_source_size
 	])
 	return true
 
@@ -117,8 +123,13 @@ func _create_view() -> void:
 
 	_camera = Camera3D.new()
 	_camera.name = "Camera3D"
-	var target := Vector3(4.0, 4.0, 4.0) if _captured_mode else GRID_CENTER
-	_camera.position = target + (Vector3(15.0, 11.0, 17.0) if _captured_mode else Vector3(22.0, 17.0, 26.0))
+	var target := (
+		Vector3(4.0, float(_captured_patch_sections * _captured_section_size) * 0.5,
+			float(_captured_patch_sections * _captured_section_size) * 0.5)
+		if _captured_mode else GRID_CENTER
+	)
+	var camera_offset := Vector3(78.0, 54.0, 78.0) if _captured_mode else Vector3(22.0, 17.0, 26.0)
+	_camera.position = target + camera_offset
 	_camera.current = true
 	_camera.fov = 48.0
 	add_child(_camera)
@@ -145,51 +156,104 @@ func _update_material_mode() -> void:
 
 
 func _rebuild_mesh() -> void:
-	var occupancy_ms := 0.0
-	var voxel_buffer: Object
-	var sdf_started := Time.get_ticks_usec()
-
 	if _captured_mode:
-		voxel_buffer = SECTION_SDF_TEST.build_captured_section_buffer(
-			_captured_occupancy,
-			_captured_source_size,
-			_captured_buffer_size
-		)
-	else:
-		var occupancy_started := Time.get_ticks_usec()
-		var occupancy := _build_occupancy()
-		occupancy_ms = float(Time.get_ticks_usec() - occupancy_started) / 1000.0
-		sdf_started = Time.get_ticks_usec()
-		voxel_buffer = _build_sdf_buffer(occupancy)
+		_rebuild_captured_patch()
+		return
 
+	var occupancy_ms := 0.0
+	var occupancy_started := Time.get_ticks_usec()
+	var occupancy := _build_occupancy()
+	occupancy_ms = float(Time.get_ticks_usec() - occupancy_started) / 1000.0
+	var sdf_started := Time.get_ticks_usec()
+	var voxel_buffer := _build_sdf_buffer(occupancy)
 	var sdf_ms := float(Time.get_ticks_usec() - sdf_started) / 1000.0
-
 	var started := Time.get_ticks_usec()
 	var generated_mesh: Mesh = _mesher.call("build_mesh", voxel_buffer, [])
 	var meshing_ms := float(Time.get_ticks_usec() - started) / 1000.0
 	_mesh_instance.mesh = generated_mesh
-
 	if generated_mesh == null or generated_mesh.get_surface_count() == 0:
 		push_error("Transvoxel returned an empty mesh.")
 		return
-
-	var arrays: Array = generated_mesh.surface_get_arrays(0)
-	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-	var label := "captured section %s" % str(_captured_section_origin) if _captured_mode else "synthetic fixture"
-	var status_format := (
-		"Mesh rebuilt | source=%s | occupancy=%.2f ms | SDF=%.2f ms "
-		+ "| Transvoxel=%.2f ms | vertices=%d | triangles=%d"
-	)
-	print(status_format % [
-		label, occupancy_ms, sdf_ms, meshing_ms, vertices.size(), int(indices.size() / 3)
+	var counts := _mesh_counts(generated_mesh)
+	print("Mesh rebuilt | synthetic fixture | occupancy=%.2f ms | SDF=%.2f ms | Transvoxel=%.2f ms | vertices=%d | triangles=%d" % [
+		occupancy_ms, sdf_ms, meshing_ms, counts.x, counts.y
 	])
+
+
+func _rebuild_captured_patch() -> void:
+	var combined_mesh := ArrayMesh.new()
+	var tile_volume := _captured_source_size * _captured_source_size * _captured_source_size
+	var sdf_usec := 0
+	var meshing_usec := 0
+	var total_vertices := 0
+	var total_triangles := 0
+	var empty_sections := 0
+
+	for tile_z in range(_captured_patch_sections):
+		for tile_y in range(_captured_patch_sections):
+			var tile_index := tile_z * _captured_patch_sections + tile_y
+			var start := tile_index * tile_volume
+			var tile_occupancy := _captured_occupancy.slice(start, start + tile_volume)
+			var sdf_started := Time.get_ticks_usec()
+			var voxel_buffer: Object = SECTION_SDF_TEST.build_captured_section_buffer(
+				tile_occupancy, _captured_source_size, _captured_buffer_size
+			)
+			sdf_usec += Time.get_ticks_usec() - sdf_started
+
+			var mesh_started := Time.get_ticks_usec()
+			var section_mesh: Mesh = _mesher.call("build_mesh", voxel_buffer, [])
+			meshing_usec += Time.get_ticks_usec() - mesh_started
+			if section_mesh == null or section_mesh.get_surface_count() == 0:
+				empty_sections += 1
+				continue
+
+			var offset := Vector3(
+				0.0,
+				float(tile_y * _captured_section_size),
+				float(tile_z * _captured_section_size)
+			)
+			for surface_index in range(section_mesh.get_surface_count()):
+				var arrays: Array = section_mesh.surface_get_arrays(surface_index)
+				var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+				for vertex_index in range(vertices.size()):
+					vertices[vertex_index] += offset
+				arrays[Mesh.ARRAY_VERTEX] = vertices
+				combined_mesh.add_surface_from_arrays(
+					section_mesh.surface_get_primitive_type(surface_index), arrays
+				)
+				total_vertices += vertices.size()
+				var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+				total_triangles += int(indices.size() / 3)
+
+	_mesh_instance.mesh = combined_mesh
+	if total_vertices == 0:
+		push_error("Transvoxel returned an empty captured patch.")
+		return
+
+	print("Captured patch mesh | sections=%d | empty=%d | size=%dx%d blocks | SDF=%.2f ms | Transvoxel=%.2f ms | vertices=%d | triangles=%d" % [
+		_captured_patch_sections * _captured_patch_sections, empty_sections,
+		_captured_patch_sections * _captured_section_size,
+		_captured_patch_sections * _captured_section_size,
+		float(sdf_usec) / 1000.0, float(meshing_usec) / 1000.0,
+		total_vertices, total_triangles
+	])
+
+
+func _mesh_counts(mesh: Mesh) -> Vector2i:
+	var vertex_count := 0
+	var triangle_count := 0
+	for surface_index in range(mesh.get_surface_count()):
+		var arrays: Array = mesh.surface_get_arrays(surface_index)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		vertex_count += vertices.size()
+		triangle_count += int(indices.size() / 3)
+	return Vector2i(vertex_count, triangle_count)
 
 
 func _build_occupancy() -> PackedByteArray:
 	var occupancy := PackedByteArray()
 	occupancy.resize(GRID_SIZE * GRID_SIZE * GRID_SIZE)
-
 	for z in range(GRID_SIZE):
 		for y in range(GRID_SIZE):
 			for x in range(GRID_SIZE):
@@ -212,7 +276,6 @@ func _build_sdf_buffer(occupancy: PackedByteArray) -> Object:
 	voxel_buffer.call("create", GRID_SIZE, GRID_SIZE, GRID_SIZE)
 	voxel_buffer.call("set_channel_depth", CHANNEL_SDF, DEPTH_32_BIT)
 	var radius_squared := SDF_SEARCH_RADIUS * SDF_SEARCH_RADIUS
-
 	for z in range(GRID_SIZE):
 		for y in range(GRID_SIZE):
 			for x in range(GRID_SIZE):
@@ -236,7 +299,6 @@ func _build_sdf_buffer(occupancy: PackedByteArray) -> Object:
 							var neighbor_is_solid: bool = occupancy[_index(nx, ny, nz)] == 1
 							if neighbor_is_solid != is_solid:
 								nearest_squared = distance_squared
-
 				var distance_to_boundary := SDF_CLAMP
 				if nearest_squared <= radius_squared:
 					distance_to_boundary = maxf(0.001, sqrt(float(nearest_squared)) - 0.5)
