@@ -11,7 +11,7 @@ This isolated scene is a **large-world movement/scale smoke test**, configured t
 - `BLOCK_SIZE = 1`
 - Surface circumference: approximately 87,965 world units
 
-The planet center is `(16000, 16000, 16000)`, matching Mine3d's coordinate convention. The player uses planet-centred gravity, a CharacterBody3D capsule, third-person camera, WASD movement, and jumping.
+The planet center is `(16000, 16000, 16000)`, matching Mine3d's coordinate convention. The player uses planet-centred gravity, a CharacterBody3D capsule, WASD movement, and jumping. The third-person camera is mounted above the player pivot, sits 5.5 units behind it, and starts with a downward angle so it frames the character instead of looking over their head. Vertical mouse movement follows the usual direction: move the mouse down to look down.
 
 ## Run
 
