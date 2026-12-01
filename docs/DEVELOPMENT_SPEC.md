@@ -66,12 +66,14 @@ Work through these stages in order. Each stage should be isolated, tested, and r
 
 ### Stage 1 — Chunk Scheduler
 
-- Audit the current chunk/section scheduling pipeline first.
-- Prioritize work by player distance, movement direction, and velocity.
-- Prefetch chunks ahead of the player; reduce priority behind the player.
-- Distinguish collision readiness from visual readiness.
-- Prevent stale background results from replacing newer data.
+- First perform a comparative audit of mature external implementations; do not assume a custom scheduler is the preferred solution.
+- Inspect source code, license, maintenance/activity, Godot compatibility, test coverage, and measured performance before selecting a candidate.
+- Prefer reusing/adapting a proven scheduler or worker-queue implementation where its design fits our cubic, destructible, spherical world.
+- Only implement a custom component where no suitable reusable implementation exists or integration cost/risk outweighs the benefit.
+- Evaluate prioritization by player distance, movement direction, and velocity; prefetch ahead and reduce priority behind.
+- Evaluate collision readiness separately from visual readiness and stale-result/version protection.
 - Preserve existing chunk/section lifecycle and unload behavior unless evidence supports a change.
+- Benchmark the candidate against the current implementation using the same project workload before adoption.
 
 ### Stage 2 — Collision Pipeline
 
@@ -114,7 +116,30 @@ Work through these stages in order. Each stage should be isolated, tested, and r
 - Headless load tests with bots, including 64–100 simulated players where practical.
 - Record baseline and post-change timings/queue metrics.
 
-## 6. Working rules
+## 6. Reuse-first engineering policy
+
+The default strategy is to reuse the most reliable and performant existing implementation rather than reinventing it.
+
+For each roadmap stage:
+
+1. Identify relevant external repositories, libraries, addons, and engine-native facilities.
+2. Compare actual source implementations rather than relying on README claims alone.
+3. Check license compatibility, maintenance, supported Godot version/platforms, dependencies, API fit, and known limitations.
+4. Prefer a directly reusable component when it fits; otherwise adapt only the smallest useful subsystem.
+5. Benchmark and run regression tests in Mine3d before replacing existing code.
+6. Keep the current implementation if no candidate demonstrates a clear reliability/performance advantage.
+7. Do not import an entire framework or rewrite the terrain architecture just because a repository has an attractive feature list.
+
+Reference repositories and intended use:
+
+- `FrostyyTiger/Kubik`: study and potentially reuse/adapt proven patterns for streaming, worker pipelines, data/mesher separation, host-authoritative mutation, probes, and performance tests. It is not a ready-made block-destruction system.
+- `lmf-git/StreamlinedPlanetaryTerrainGodot`: investigate its planetary streaming, octree, Rust worker pool, meshing, edits, and multiplayer integration. Validate project maturity, licensing, and compatibility before considering code reuse; its terrain representation may not fit our cubic blocks.
+- `Zylann/solar_system_demo`: reference for spherical voxel planets, persistent edits, caves, and large-scale/origin-shift techniques. Its Voxel Tools dependency requires a custom Godot build.
+- `christinoleo/voxel-addon`: reference for separating a Rust core from Godot GDExtension bindings and parallel processing. Its smooth SDF terrain is not a drop-in replacement for our block terrain.
+
+These are candidates to investigate, not pre-approved dependencies. Record the decision and evidence for each adopted or rejected component.
+
+## 7. Working rules
 
 1. Inspect the active branch and relevant callers before editing.
 2. Make small, focused changes; avoid unrelated cleanup.
@@ -126,15 +151,15 @@ Work through these stages in order. Each stage should be isolated, tested, and r
 8. If a regression appears, stop the roadmap and fix it before proceeding.
 9. Update this specification when a decision changes the roadmap or a confirmed architecture fact.
 
-## 7. Current task
+## 8. Current task
 
 **Active stage:** Stage 1 — Chunk Scheduler.
 
-**First action:** audit the current implementations of `World/Planet/planet_chunk_manager.gd`, `World/Planet/planet_section_manager.gd`, and their integration in `World/Planet/planet.gd`. Trace scheduling, queue priorities, worker limits, stale-result checks, and collision readiness before proposing code changes.
+**First action:** compare the relevant external implementations (especially Kubik and StreamlinedPlanetaryTerrainGodot) with our current `World/Planet/planet_chunk_manager.gd`, `World/Planet/planet_section_manager.gd`, and `World/Planet/planet.gd`. Trace scheduling, queue priorities, worker limits, stale-result checks, collision readiness, licenses, and integration costs. Recommend the strongest reusable option before writing replacement code.
 
 **No implementation changes are implied by this specification alone.** The audit should establish the actual current behavior first.
 
-## 8. Open decisions
+## 9. Open decisions
 
 Record answers here when confirmed by the project owner:
 
