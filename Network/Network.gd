@@ -6,6 +6,7 @@ const MOVEMENT_SIMULATOR_SCRIPT = preload("res://Network/Modules/MovementSimulat
 const REPLICATION_NETWORK_SCRIPT = preload("res://Network/Modules/ReplicationNetwork.gd")
 const MINING_NETWORK_SCRIPT = preload("res://Network/Modules/MiningNetwork.gd")
 const REMOTE_PLAYER_REPLICATION_SCRIPT = preload("res://Network/Modules/RemotePlayerReplication.gd")
+const SERVER_SIMULATION_SCRIPT = preload("res://Network/Modules/ServerSimulation.gd")
 
 # ============================================================
 # NETWORK
@@ -17,6 +18,7 @@ var world_network: WorldNetwork
 var bot_manager: BotManager
 var mining_network
 var remote_replication: Variant
+var server_simulation: Variant
 
 
 # Параметры движения.
@@ -102,6 +104,9 @@ func _create_modules() -> void:
 
 	remote_replication = REMOTE_PLAYER_REPLICATION_SCRIPT.new()
 	remote_replication.setup(self)
+
+	server_simulation = SERVER_SIMULATION_SCRIPT.new()
+	server_simulation.setup(self)
 
 	bot_manager = BOT_MANAGER_SCRIPT.new()
 	bot_manager.setup(self)
@@ -441,15 +446,8 @@ func _server_physics_process(_delta: float) -> void:
 	server_physics_tick += 1
 	snapshot_counter += 1
 
-	# Симулируем каждого зарегистрированного игрока.
-	for id in server_players:
-		var server_player: ServerPlayer = server_players[id]
-
-		_simulate_server_player(
-			server_player,
-			current_planet,
-			SERVER_TICK_DELTA
-		)
+	# Авторитетное движение и добыча выполняются отдельным модулем.
+	server_simulation.simulate_players(current_planet, SERVER_TICK_DELTA)
 
 	# Поведение всех ботов обновляется отдельно от симуляции игроков.
 	# Менеджер делит общий бюджет поиска между независимыми агентами.
@@ -461,78 +459,6 @@ func _server_physics_process(_delta: float) -> void:
 		_broadcast_player_states()
 
 
-
-func _simulate_server_player(
-	server_player: ServerPlayer,
-	current_planet: Planet,
-	delta: float
-) -> void:
-
-	# За один физический тик применяем не более одного нового input.
-	# События добычи обрабатываются вместе с тем input, к которому относятся.
-	var input_frame: Dictionary = {}
-	if not server_player.input_queue.is_empty():
-		input_frame = server_player.take_next_input()
-
-	# При отсутствии новых пакетов не продолжаем бесконечно применять старое движение.
-	if (
-		input_frame.is_empty()
-		and not server_player.is_bot
-		and server_physics_tick - server_player.last_input_server_tick
-			> INPUT_TIMEOUT_TICKS
-	):
-		# Клиент пропал или перестал присылать вводы.
-		# Не продолжаем бесконечно ронять его персонажа под действием гравитации.
-		server_player.move_input = Vector2.ZERO
-		server_player.buttons = 0
-		server_player.previous_buttons = 0
-		server_player.velocity = Vector3.ZERO
-		server_player.input_queue.clear()
-		return
-
-	# Время симуляции задаёт серверный physics tick, а не клиентский пакет.
-	var result := MOVEMENT_SIMULATOR_SCRIPT.simulate(
-		current_planet,
-		server_player.position,
-		server_player.velocity,
-		server_player.move_input,
-		server_player.look_direction,
-		server_player.buttons,
-		server_player.previous_buttons,
-		delta,
-		settings
-	)
-
-	server_player.position = result["position"]
-	server_player.velocity = result["velocity"]
-	server_player.heading = result["heading"]
-	server_player.grounded = result["grounded"]
-
-	server_player.finish_tick()
-
-	if server_player.is_bot:
-		return
-
-	# Добываем после применения состояния из input, содержащего удар.
-	var mine_requests: int = int(input_frame.get("mine_requests", 0))
-	var sequence: int = int(input_frame.get("sequence", -1))
-
-	for request_index in range(mine_requests):
-		var mined_cell: Vector3i = mining_network.server_mine_block(
-			server_player,
-			current_planet,
-			settings.mining_distance,
-			world_network
-		)
-		if mined_cell != INVALID_MINED_CELL:
-			receive_block_destroyed.rpc(mined_cell)
-
-		mining_result.rpc_id(
-			server_player.peer_id,
-			sequence,
-			request_index,
-			mined_cell
-		)
 
 # ============================================================
 # CLIENT CONNECTION
