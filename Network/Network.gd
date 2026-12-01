@@ -5,6 +5,7 @@ const BOT_MANAGER_SCRIPT = preload("res://Network/Modules/BotManager.gd")
 const MOVEMENT_SIMULATOR_SCRIPT = preload("res://Network/Modules/MovementSimulator.gd")
 const REPLICATION_NETWORK_SCRIPT = preload("res://Network/Modules/ReplicationNetwork.gd")
 const MINING_NETWORK_SCRIPT = preload("res://Network/Modules/MiningNetwork.gd")
+const REMOTE_PLAYER_REPLICATION_SCRIPT = preload("res://Network/Modules/RemotePlayerReplication.gd")
 
 # ============================================================
 # NETWORK
@@ -15,6 +16,7 @@ var connection_network: ConnectionNetwork
 var world_network: WorldNetwork
 var bot_manager: BotManager
 var mining_network
+var remote_replication: RemotePlayerReplication
 
 
 # Параметры движения.
@@ -26,11 +28,6 @@ var settings: GameSettings:
 
 var player_template: CharacterBody3D
 
-# Удалённые экземпляры игроков.
-var remote_players: Dictionary = {}
-
-# История состояний удалённых игроков.
-var remote_snapshots: Dictionary = {}
 
 var peer: ENetMultiplayerPeer
 
@@ -103,6 +100,9 @@ func _create_modules() -> void:
 
 	mining_network = MINING_NETWORK_SCRIPT.new()
 
+	remote_replication = REMOTE_PLAYER_REPLICATION_SCRIPT.new()
+	remote_replication.setup(self)
+
 	bot_manager = BOT_MANAGER_SCRIPT.new()
 	bot_manager.setup(self)
 
@@ -131,7 +131,7 @@ func _physics_process(delta: float) -> void:
 			_poll_server_command_file()
 		_server_physics_process(delta)
 
-	_update_remote_players()
+	remote_replication.update_players()
 
 
 func _get_planet() -> Planet:
@@ -593,11 +593,7 @@ func _cleanup_client_connection() -> void:
 	correction_offset = Vector3.ZERO
 
 	# Старые состояния игроков не должны пережить разрыв соединения.
-	for player_id in remote_players.keys():
-		_remove_remote_player(int(player_id))
-
-	remote_players.clear()
-	remote_snapshots.clear()
+	remote_replication.clear()
 	connected_players.clear()
 	local_spawn_slot = 0
 
@@ -631,11 +627,11 @@ func register_local_player(player: CharacterBody3D) -> void:
 
 
 	# Создаём удалённых игроков, snapshots которых уже пришли.
-	for peer_id in remote_snapshots.keys():
+	for peer_id in remote_replication.remote_snapshots.keys():
 		if peer_id == multiplayer.get_unique_id():
 			continue
 
-		_ensure_remote_player(peer_id)
+		remote_replication.ensure_remote_player(peer_id)
 
 
 # ============================================================
@@ -961,7 +957,7 @@ func receive_world_snapshot(
 			continue
 
 		# Остальных игроков добавляем в историю снимков.
-		_add_remote_snapshot(player_id, state, server_tick)
+		remote_replication.add_snapshot(player_id, state, server_tick)
 
 # ============================================================
 # CLIENT RECONCILIATION
@@ -1049,17 +1045,8 @@ func _broadcast_player_list() -> void:
 func sync_player_list(players: Dictionary) -> void:
 	var updated_players: Dictionary = players.duplicate(true)
 
-	# Удаляем модели и историю снимков сразу после получения
-	# авторитетного списка подключённых игроков.
-	for player_id in remote_players.keys():
-		if not _player_list_has_id(updated_players, int(player_id)):
-			_remove_remote_player(int(player_id))
-
-	# История может существовать даже если шаблон игрока ещё
-	# не был зарегистрирован и модель не успела создаться.
-	for player_id in remote_snapshots.keys():
-		if not _player_list_has_id(updated_players, int(player_id)):
-			remote_snapshots.erase(player_id)
+	# Удаляем модели и историю снимков отключённых игроков.
+	remote_replication.remove_players_missing_from(updated_players)
 
 	connected_players = updated_players
 
@@ -1077,299 +1064,6 @@ func _is_peer_connected(player_id: int) -> bool:
 # ============================================================
 # REMOTE PLAYERS
 # ============================================================
-
-func _add_remote_snapshot(
-	player_id: int,
-	state: Dictionary,
-	server_tick: int
-) -> void:
-
-	# Повторная защита на уровне добавления снимка: даже если
-	# функция будет вызвана из другого места, отключённый игрок
-	# не получит новую историю или модель.
-	if player_id == multiplayer.get_unique_id() or not _is_peer_connected(player_id):
-		return
-
-	var history: Array = remote_snapshots.get(player_id, [])
-
-	# Не допускаем дубликаты и откат истории назад по серверному времени.
-	if not history.is_empty():
-		var latest_tick: int = int(history[-1]["server_tick"])
-		if server_tick <= latest_tick:
-			return
-
-	history.append({
-		"server_tick": server_tick,
-		"received_at": Time.get_ticks_msec() / 1000.0,
-		"position": state["position"],
-		"velocity": state["velocity"],
-		"heading": state["heading"]
-	})
-
-	var history_limit: int = maxi(settings.max_remote_snapshots, 2)
-	while history.size() > history_limit:
-		history.pop_front()
-
-	remote_snapshots[player_id] = history
-
-	# Создаём модель только после проверки принадлежности ID
-	# актуальному списку и проверки самого снимка.
-	_ensure_remote_player(player_id)
-
-
-func _transport_tangent_heading(
-	heading: Vector3,
-	from_up: Vector3,
-	to_up: Vector3
-) -> Vector3:
-	var source_up := from_up.normalized()
-	var target_up := to_up.normalized()
-	var tangent_heading := heading.slide(source_up).normalized()
-
-	if tangent_heading.length_squared() < 0.0001:
-		tangent_heading = _get_tangent_fallback(source_up)
-
-	# Параллельно переносим направление кратчайшим поворотом между нормалями.
-	var transport_rotation := Quaternion(source_up, target_up)
-	var transported := (transport_rotation * tangent_heading).slide(target_up).normalized()
-
-	if transported.length_squared() < 0.0001:
-		transported = _get_tangent_fallback(target_up)
-
-	return transported
-
-
-# Выбираем мировую ось, наименее параллельную нормали поверхности.
-# Поэтому проекция не вырождается ни на одном из полюсов.
-func _get_tangent_fallback(up: Vector3) -> Vector3:
-	return MOVEMENT_SIMULATOR_SCRIPT.get_tangent_fallback(up)
-
-
-func _interpolate_spherical_position(
-	first_position: Vector3,
-	second_position: Vector3,
-	center: Vector3,
-	weight: float
-) -> Vector3:
-	var first_offset := first_position - center
-	var second_offset := second_position - center
-	var first_radius := first_offset.length()
-	var second_radius := second_offset.length()
-
-	if first_radius < 0.0001 or second_radius < 0.0001:
-		return first_position.lerp(second_position, weight)
-
-	var first_up := first_offset / first_radius
-	var second_up := second_offset / second_radius
-	var interpolated_up := first_up.slerp(second_up, weight).normalized()
-	var interpolated_radius := lerpf(first_radius, second_radius, weight)
-
-	return center + interpolated_up * interpolated_radius
-
-
-func _interpolate_tangent_heading(
-	first_heading: Vector3,
-	first_up: Vector3,
-	second_heading: Vector3,
-	second_up: Vector3,
-	target_up: Vector3,
-	weight: float
-) -> Vector3:
-	var first_transported := _transport_tangent_heading(
-		first_heading,
-		first_up,
-		target_up
-	)
-	var second_transported := _transport_tangent_heading(
-		second_heading,
-		second_up,
-		target_up
-	)
-
-	var angle := first_transported.signed_angle_to(
-		second_transported,
-		target_up
-	)
-	return first_transported.rotated(
-		target_up,
-		angle * weight
-	).slide(target_up).normalized()
-
-
-func _ensure_remote_player(peer_id: int) -> void:
-	# Не создаём собственного или уже отключённого персонажа.
-	if peer_id == multiplayer.get_unique_id() or not _is_peer_connected(peer_id):
-		return
-
-	# Проверяем существующего персонажа.
-	if remote_players.has(peer_id):
-		if is_instance_valid(remote_players[peer_id]):
-			return
-
-		remote_players.erase(peer_id)
-
-	# Шаблон должен существовать и быть действительным.
-	if not is_instance_valid(player_template):
-		return
-
-	var current_planet := _get_planet()
-
-	if current_planet == null:
-		return
-
-	var remote_player := player_template.duplicate() as CharacterBody3D
-
-	if remote_player == null:
-		push_error("Failed to duplicate Player!")
-		return
-
-	remote_player.name = "RemotePlayer_%d" % peer_id
-	remote_player.set("is_remote", true)
-	remote_player.set("planet", current_planet)
-
-	get_tree().current_scene.add_child(remote_player)
-
-	remote_players[peer_id] = remote_player
-
-func _remove_remote_player(player_id: int) -> void:
-	if remote_players.has(player_id):
-		var remote_player: Node = remote_players[player_id]
-
-		if is_instance_valid(remote_player):
-			remote_player.queue_free()
-
-		remote_players.erase(player_id)
-
-	remote_snapshots.erase(player_id)
-
-# Максимальное время движения без свежего снимка.
-const MAX_REMOTE_EXTRAPOLATION: float = 0.12
-
-
-func _update_remote_players() -> void:
-	var now := Time.get_ticks_msec() / 1000.0
-	var interpolation_delay_ticks := (
-		settings.interpolation_delay / SERVER_TICK_DELTA
-	)
-
-	var center_planet := _get_planet()
-	if center_planet == null:
-		return
-
-	var center := center_planet.to_global(
-		center_planet.get_planet_center()
-	)
-
-	for player_id in remote_snapshots:
-		if not remote_players.has(player_id):
-			continue
-
-		var remote_player: CharacterBody3D = remote_players[player_id]
-		if not is_instance_valid(remote_player):
-			continue
-
-		# Дальность влияет только на отображение модели. Снимки и история
-		# удалённого игрока продолжают обрабатываться независимо от видимости.
-		if is_instance_valid(local_player):
-			var visibility_distance := settings.remote_player_visibility_distance
-			remote_player.visible = (
-				remote_player.global_position.distance_squared_to(
-					local_player.global_position
-				) <= visibility_distance * visibility_distance
-			)
-
-		var history: Array = remote_snapshots[player_id]
-		if history.is_empty():
-			continue
-
-		var latest: Dictionary = history[-1]
-		var latest_tick: int = int(latest["server_tick"])
-		var latest_received_at: float = float(latest["received_at"])
-
-		# Оцениваем текущий серверный тик по времени, прошедшему
-		# с получения последнего снимка. Часы клиента и сервера
-		# не сравниваются напрямую.
-		var estimated_server_tick := (
-			float(latest_tick)
-			+ maxf(now - latest_received_at, 0.0) / SERVER_TICK_DELTA
-		)
-		var render_tick := estimated_server_tick - interpolation_delay_ticks
-
-		# Оставляем снимок до render_tick и следующий за ним.
-		while history.size() > 2:
-			if float(history[1]["server_tick"]) <= render_tick:
-				history.pop_front()
-			else:
-				break
-
-		var first: Dictionary = history[0]
-		var first_tick: float = float(first["server_tick"])
-
-		# Для интерполяции берём ближайший снимок ПОСЛЕ render_tick,
-		# а не самый новый снимок из всей истории.
-		var second: Dictionary = first
-		if history.size() > 1:
-			second = history[1]
-		var second_tick: float = float(second["server_tick"])
-
-		var position: Vector3
-		var heading: Vector3
-		var up: Vector3
-
-		if render_tick > second_tick:
-			# Нет снимка для целевого тика: кратковременно прогнозируем
-			# положение по последней серверной скорости.
-			var extrapolation_time := minf(
-				(render_tick - second_tick) * SERVER_TICK_DELTA,
-				MAX_REMOTE_EXTRAPOLATION
-			)
-			var latest_position: Vector3 = latest["position"]
-			var latest_velocity: Vector3 = latest["velocity"]
-			position = latest_position + latest_velocity * extrapolation_time
-			up = (position - center).normalized()
-
-			var latest_up := (latest_position - center).normalized()
-			heading = _transport_tangent_heading(
-				latest["heading"],
-				latest_up,
-				up
-			)
-		else:
-			var weight := 0.0
-
-			if second_tick > first_tick:
-				weight = clampf(
-					(render_tick - first_tick) / (second_tick - first_tick),
-					0.0,
-					1.0
-				)
-
-			position = _interpolate_spherical_position(
-				first["position"],
-				second["position"],
-				center,
-				weight
-			)
-			up = (position - center).normalized()
-
-			var first_up: Vector3 = (first["position"] as Vector3 - center).normalized()
-			var second_up: Vector3 = (second["position"] as Vector3 - center).normalized()
-			heading = _interpolate_tangent_heading(
-				first["heading"],
-				first_up,
-				second["heading"],
-				second_up,
-				up,
-				weight
-			)
-
-		# Обновляем базис каждый кадр из нормали и касательного heading.
-		# update_orientation сам ортонормализует итоговую ориентацию.
-		remote_player.global_position = position
-		remote_player.up_direction = up
-		remote_player.set("heading", heading)
-		remote_player.call("update_orientation", up)
-
 
 @rpc("authority", "call_remote", "reliable")
 func receive_block_destroyed(cell: Vector3i) -> void:
