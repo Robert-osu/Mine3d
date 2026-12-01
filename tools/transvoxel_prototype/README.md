@@ -54,7 +54,7 @@ The visual demo still uses the bounded nearest-opposite-voxel search. On startup
 - The mined cell is removed from the occupancy source before SDF conversion.
 - SDF exists only for this test invocation; no data is saved or replicated.
 - No worker-thread call is made. The GDScript-facing `build_mesh()` wrapper creates Godot mesh resources, so its worker-thread safety is not assumed.
-- Startup compares both the overlapping SDF samples and the generated vertices on the shared section plane. This is a geometric boundary check for the deterministic fixture, not yet a proof for captured Mine3d terrain or all topologies.
+- Startup builds a 17³ occupancy source for each 8³ test section (11³ Transvoxel input plus a radius-3 source halo), computes the SDF with the separable EDT, and crops the central 11³ into the VoxelBuffer. It compares the overlapping SDF samples and generated vertices on the shared section plane. This is still a deterministic synthetic fixture, not a proof for captured Mine3d terrain or all topologies.
 - Section occupancy is currently synthetic and deterministic, not captured from Mine3d's authoritative block store.
 - The visual demo still uses the bounded nearest-opposite search. The EDT implementation currently exists only in the startup benchmark; it must not be selected until the user has run the benchmark and its timing/deviation results have been reviewed.
 - The expanded benchmark covers several synthetic topologies and a 32³ scaling case, but is not a full allocation/memory profile or representative production workload. Captured Mine3d occupancy input and actual section-sized halo/crop measurements remain outstanding.
