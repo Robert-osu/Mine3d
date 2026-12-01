@@ -1,57 +1,48 @@
-# Mine3d Transvoxel prototype
+# Mine3d large-world scale prototype
 
-This is an isolated visual test. It does not modify or depend on Mine3d runtime scripts.
+This isolated scene is a **large-world movement/scale smoke test**, configured to match Mine3d's `planet_scale = 1000` values.
+
+## World dimensions
+
+- `planet_scale = 1000`
+- `CHUNK_SIZE = 32`
+- `PLANET_SIZE = 32,000`
+- `PLANET_RADIUS = 14,000`
+- `BLOCK_SIZE = 1`
+- Surface circumference: approximately 87,965 world units
+
+The planet center is `(16000, 16000, 16000)`, matching Mine3d's coordinate convention. The player uses planet-centred gravity, a CharacterBody3D capsule, third-person camera, WASD movement, and jumping.
+
+## Run
+
+Copy the official Voxel Tools v1.7x addon into this folder as described below, then run from the repository root:
+
+```bash
+godot --path tools/transvoxel_prototype
+```
+
+Controls:
+- **WASD** — move
+- **Mouse** — camera
+- **Space** — jump
+- **Escape** — release mouse; click to capture again
+- **F3** — print player coordinates, altitude, speed, and FPS
+
+## Important limitations of this scale test
+
+This first large-world scene intentionally uses a single distant procedural sphere mesh and a spherical collision proxy so that the player can traverse the entire 14 km-radius planet without generating billions of voxels. The distant sphere has only low-frequency visual displacement. It is **not** the final near-field Transvoxel terrain, not a chunk-streaming implementation, and not a test of Mine3d's 8³ section meshing, mining, or mesh collision.
+
+The next stage is to combine this large-scale player test with a streamed near-field Transvoxel section ring, then measure chunk generation, SDF conversion, collision readiness, precision, and frame time while moving.
+
+The collision proxy is a perfect sphere, while the distant visual mesh is displaced by up to 1.8 units. This deliberate simplification is for testing large coordinates and spherical movement only. Do not use this scene to judge final terrain/collision alignment.
 
 ## Dependency
 
-The prototype targets the official Voxel Tools GDExtension release **v1.7x**:
-
-- Upstream: https://github.com/Zylann/godot_voxel
-- Release: https://github.com/Zylann/godot_voxel/releases/tag/v1.7x
-- License: MIT
-- Tested project runtime target: Godot 4.7.2
-
-The prebuilt extension is intentionally not committed to this repository.
-
-Copy the extracted addon from the official release into this directory:
+The prototype still loads the official Voxel Tools GDExtension at startup and checks its class registration. The prebuilt addon binaries are not committed.
 
 ```bash
 mkdir -p tools/transvoxel_prototype/addons
 cp -a /path/to/extracted/addons/zylann.voxel tools/transvoxel_prototype/addons/
 ```
 
-For the previously used temporary extraction directory:
-
-```bash
-cp -a /tmp/voxel-tools-test/addons/zylann.voxel tools/transvoxel_prototype/addons/
-```
-
-The local addon folder is ignored by Git.
-
-## Run
-
-From the repository root:
-
-```bash
-godot --path tools/transvoxel_prototype
-```
-
-The scene builds a deterministic rocky block-occupancy field, converts it to a transient 32-bit SDF, and calls `VoxelMesherTransvoxel.build_mesh()` directly. It does not create a `VoxelTerrain`.
-
-Press **M** to toggle one mined voxel and rebuild the visual mesh.
-
-The output reports:
-- extension class registration;
-- Transvoxel padding values returned by the actual runtime;
-- occupancy, SDF conversion, and meshing times;
-- generated vertex and triangle counts.
-
-The initial SDF conversion uses a bounded nearest-opposite-voxel search. It is a deliberately simple reference implementation for validating the API and visual result, not the final optimized converter. Its search radius, distance approximation, section halo, seam behavior, and performance still need measurement before integration.
-
-## Current scope and limitations
-
-- The generated field is a synthetic irregular sphere, not Mine3d's planet snapshot.
-- The mined cell is removed from the occupancy source before SDF conversion.
-- SDF exists only for this test invocation; no data is saved or replicated.
-- No worker-thread call is made. The GDScript-facing `build_mesh()` wrapper creates Godot mesh resources, so its worker-thread safety is not assumed.
-- This first scene is not yet a seam test for adjacent 8³ Mine3d sections.
+The local addon directory is ignored by Git.
