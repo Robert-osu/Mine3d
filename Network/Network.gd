@@ -517,8 +517,20 @@ func _cleanup_client_connection() -> void:
 	pending_snapshot_chunks.clear()
 	correction_offset = Vector3.ZERO
 
-	# Старые состояния игроков не должны пережить разрыв соединения.
+	# Удаляем удалённых персонажей и освобождаем шаблон для их создания.
 	remote_replication.clear()
+	if is_instance_valid(player_template):
+		player_template.free()
+	player_template = null
+
+	# Локальный персонаж остаётся в сцене, но больше не принимает ввод
+	# и не участвует в сетевой симуляции после разрыва соединения.
+	if is_instance_valid(local_player):
+		if local_player.has_method("deactivate_after_disconnect"):
+			local_player.call("deactivate_after_disconnect")
+	local_player = null
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
 	connected_players.clear()
 	local_spawn_slot = 0
 
