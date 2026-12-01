@@ -104,4 +104,4 @@ class_name GameSettings
 # ============================================================
 
 @export_group("Logging")
-@export var enable_logs: bool = true
+@export var enable_logs: bool = false
