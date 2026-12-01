@@ -31,7 +31,7 @@ The viewer starts with an unshaded warm material; press **F1** to toggle per-pix
 ## Scope and limitations
 
 - Only the isolated prototype is changed. Mine3d's production planet, block storage, mining, collision, streaming, and networking remain untouched.
-- This patch is still the current spherical occupancy, not newly generated geological terrain. On a radius-14,000 sphere, a 64×64 tangent patch may still look close to planar; shape variation is a later separate experiment.
+- This patch is still the current spherical occupancy, not newly generated geological terrain. At scale 5 the radius is 70 blocks; the captured 32×64×64 volume is intentionally deep enough to include the curved surface across the full tangent patch.
 - No worker-thread call is made. The GDScript-facing `build_mesh()` wrapper creates Godot mesh resources, so worker-thread safety is not assumed.
 - No production integration, collision replacement, LOD, SDF persistence, or network changes are included.
 - The viewer reports total SDF and Transvoxel time, section count, empty section count, vertices, and triangles. Benchmark and visual results must be reviewed on the user's Godot 4.7.2 build before proceeding.
