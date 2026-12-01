@@ -309,3 +309,69 @@ The standalone prototype scene now uses Mine3d's large-world dimensions:
 - F3 prints position, altitude, speed, and FPS.
 
 **Important:** this is only a large-coordinate/player-movement smoke test. It does not yet stream voxel chunks, run Transvoxel for the near field, test 8³ section seams, or test mesh collision. The spherical collision proxy is not an acceptable final terrain collision solution. The purpose is to check the 14,000-unit radius, 32,000-unit world coordinates, camera, gravity, and basic movement before adding streamed near-field terrain.
+
+
+### Follow-up research — current planet representation and SDF conversion (2026-12-01)
+
+#### Current planet representation confirmed from active branch
+
+- `Planet.is_solid(x, y, z)` defines the base planet as a sphere by testing block-center coordinates against `RADIUS`, then applies `PlanetBlockStore` destroyed-cell deltas.
+- `planet_chunk_geometry.gd` independently evaluates the spherical occupancy while scanning chunk snapshots; `planet_section_manager.gd` also builds its own section occupancy snapshot. These paths currently agree on a spherical base shape but duplicate the occupancy rule.
+- `planet_section_mesher.gd` emits exposed axis-aligned cube faces from a binary `SECTION_SIZE + 2` snapshot. This is the source of the current cubic surface appearance.
+- Mining remains authoritative and block-based: `Planet.destroy_block()` writes the persistent delta, rebuilds the owning section, and schedules neighboring sections where a newly exposed face crosses a section boundary.
+- The current visual surface is therefore a polygonization of a spherical block occupancy field, not an already smooth terrain mesh. The base sphere has no geological height/noise field in the inspected code.
+
+#### Consequence for natural-looking terrain
+
+Transvoxel only polygonizes an SDF; it does not invent geological structure. To get a less spherical planet, a separate deterministic terrain-shape function is needed. Candidate approach for a later, explicitly scoped experiment: perturb the base sphere radius using several low-/mid-frequency noise bands sampled from the normalized planet direction, with bounded amplitude. This must be a single pure function shared by:
+
+- `Planet.is_solid()` and collision queries;
+- chunk initial occupancy generation in `planet_chunk_geometry.gd`;
+- section snapshots in `planet_section_manager.gd`;
+- the smooth SDF prototype.
+
+Do not add independent noise implementations in these paths: any disagreement would create invisible collision, streaming, or mining inconsistencies. The shape/noise change is separate from the mesher experiment and must be regression-tested before it is combined with smoothing.
+
+#### SDF conversion research
+
+Official Voxel Tools documentation confirms:
+
+- Binary occupancy alone does not encode a smooth gradient; Transvoxel needs negative values inside, positive values outside, and a zero crossing at the surface.
+- SDF values can be clamped away from the surface to keep edits and recomputation local. Exact infinite-range distance values are unnecessary for local meshing.
+- The Transvoxel mesher can be invoked directly through `build_mesh()`; its padding must be queried from the actual runtime and supplied around the output region.
+- Voxel Tools recommends reusing mesher resources where possible. Its performance documentation warns that intensive 3D loops in GDScript are not scalable and that collision-shape creation/upload has significant main-thread cost.
+- Smooth meshes do not automatically provide conventional UVs. The first prototype should use procedural/triplanar shading or a deliberately simple material; a full material/texture pipeline is a separate task.
+
+The current prototype's bounded nearest-opposite-cell search is a reference implementation only. It is not an exact Euclidean signed-distance transform and must not be promoted to production without comparison. Evaluate at least:
+
+1. Existing bounded nearest-opposite-cell estimate (baseline).
+2. A separable squared Euclidean distance transform (EDT) for inside/outside samples, followed by a documented boundary offset/clamp.
+3. If visual errors remain at corners/diagonals, a more exact distance-to-exposed-voxel-face method or a controlled local reconstruction.
+
+For every candidate, compare flat planes, convex corners, concave corners, one-cell walls, narrow tunnels, isolated cells, caves/overhangs, and a mined cell. Record geometric deviation, preservation of one-cell features, conversion time, allocations, and memory. Do not assume the most mathematically exact method is the best performance/quality trade-off.
+
+#### Section boundary and async requirements
+
+- Existing blocky snapshots are 10³ (8³ plus one sample on either side). The pinned Transvoxel source has asymmetric padding (1 and 2), so its 8³ output requires a distinct 11³ mesher input. Keep the existing blocky snapshot contract unchanged.
+- The SDF conversion needs an additional occupancy halo beyond those 11³ samples if the distance calculation is clamped to a non-zero radius. The converter must calculate from global integer coordinates and crop to the exact mesher input, so adjacent sections produce bit-identical shared SDF samples.
+- Existing workers currently return plain vertex/normal arrays and create `ArrayMesh`/collision resources on the main thread. Preserve this separation initially. Do not call the script-facing `build_mesh()` from WorkerThreadPool until thread safety has been demonstrated on the exact GDExtension build; source-level thread-local mesher caches do not by themselves prove the full Godot resource wrapper is safe.
+- Transvoxel's LOD stitching features are not required for equal-resolution adjacent 8³ sections. First prove same-resolution seam-free output. LOD remains out of scope.
+
+#### Updated research recommendation
+
+1. Keep the current blocky planet and its collision/mining pipeline as the reference implementation.
+2. Extend the standalone harness to use captured Mine3d occupancy snapshots, rather than only a synthetic sphere, while remaining isolated from runtime code.
+3. Correct the harness input layout to use runtime-reported Transvoxel padding and a separately measured SDF source halo.
+4. Compare the SDF conversion candidates and add deterministic adjacent-section seam tests before changing the visual appearance.
+5. Only after the SDF/mesher pipeline is technically sound, separately prototype deterministic planetary shape variation. Reuse one occupancy function across rendering, collision, and mining.
+6. Keep smooth rendering behind a feature flag and retain the current blocky mesher fallback. No production integration is approved yet.
+
+Research references:
+- Voxel Tools smooth terrain / SDF: https://voxel-tools.readthedocs.io/en/latest/smooth_terrain/
+- VoxelMesher API and padding: https://voxel-tools.readthedocs.io/en/latest/api/VoxelMesher/
+- VoxelMesherTransvoxel API: https://voxel-tools.readthedocs.io/en/latest/api/VoxelMesherTransvoxel/
+- Voxel Tools performance guidance: https://voxel-tools.readthedocs.io/en/latest/performance/
+- Voxel Tools development/threading architecture: https://voxel-tools.readthedocs.io/en/latest/development/
+- Zylann solar-system planet demo: https://github.com/Zylann/solar_system_demo
+
+No Mine3d runtime code was changed as part of this follow-up research.
