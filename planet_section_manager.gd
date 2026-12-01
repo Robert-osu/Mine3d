@@ -85,6 +85,47 @@ func queue_section_rebuild(
     queued_sections[section_id] = true
     section_queue.append(section_id)
 
+# Синхронно обновляет только одну готовую секцию после локального удара.
+# Геометрия строится тем же mesher'ом, что и в фоновых задачах.
+func rebuild_section_immediately(
+    chunk_key: Vector3i,
+    section_key: Vector3i
+) -> bool:
+    if not planet.chunks.has(chunk_key):
+        return false
+
+    var chunk_data: Dictionary = planet.chunks[chunk_key]
+    if not bool(chunk_data.get("generated", false)):
+        return false
+
+    var section_id := make_section_id(chunk_key, section_key)
+
+    # Инвалидируем результат старой фоновой задачи и убираем дубликат из очереди.
+    section_versions[section_id] = (
+        int(section_versions.get(section_id, 0)) + 1
+    )
+    if queued_sections.has(section_id):
+        queued_sections.erase(section_id)
+        section_queue.erase(section_id)
+
+    var snapshot := create_section_snapshot(chunk_key, section_key)
+    var geometry: Dictionary = SECTION_MESHER.build(
+        snapshot,
+        planet.SECTION_SIZE,
+        planet.DIRECTIONS,
+        planet.FACE_VERTICES,
+        planet.FACE_NORMALS
+    )
+
+    planet._clear_temporary_section_faces(chunk_key, section_key)
+    planet._finish_section_geometry(
+        chunk_key,
+        section_key,
+        geometry["vertices"],
+        geometry["normals"]
+    )
+    return true
+
 func start_section_jobs() -> void:
     var started: int = 0
     
