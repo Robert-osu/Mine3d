@@ -592,7 +592,7 @@ This is the first playable terrain-shape checkpoint, not a claim that the user's
 The initial runtime optimization preserves the terrain formula and exact occupancy output:
 
 - Each initial chunk worker creates a private PlanetShape sampling context. The context precomputes inner/outer radial rejection thresholds once per chunk rather than for every voxel.
-- Smooth value-noise lattice values are cached by the exact integer key (seed, x, y, z). Neighboring voxel samples reuse identical lattice values; no interpolation, quantization, seed, amplitude, or terrain detail is changed.
+- Smooth value-noise lattice values are cached by the exact integer key (seed, x, y, z); the ordinary uncached path still uses the original hash calculation without dictionary lookups. Neighboring voxel samples reuse identical lattice values; no interpolation, quantization, seed, amplitude, or terrain detail is changed.
 - The cache is owned by one worker task and is never shared across threads, so no mutex or cross-thread mutable state is introduced.
 - The ordinary Planet.is_solid() path remains available and uses the same uncached exact formula. Chunk workers use the cached equivalent.
 - The shape regression harness compares every cached occupancy result against the uncached calculation for a complete 34³ chunk sample and reports cache hit/miss counts and timings.
