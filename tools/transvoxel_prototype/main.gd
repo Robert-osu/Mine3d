@@ -26,7 +26,6 @@ var _player: CharacterBody3D
 var _camera_pivot: Node3D
 var _camera: Camera3D
 var _camera_pitch := 0.24
-var _camera_yaw := 0.0
 
 
 func _ready() -> void:
@@ -120,6 +119,48 @@ func _create_planet() -> void:
     collision.shape = sphere
     planet_body.add_child(collision)
 
+    _create_mining_test_patch(planet_body)
+
+
+func _create_mining_test_patch(planet_body: StaticBody3D) -> void:
+    # Temporary 1 m block patch at the spawn point. Two adjacent cells are
+    # intentionally absent so the player can inspect a small mined-out notch.
+    var block_material := StandardMaterial3D.new()
+    block_material.albedo_color = Color(0.48, 0.37, 0.25)
+    block_material.roughness = 1.0
+
+    var block_mesh := BoxMesh.new()
+    block_mesh.size = Vector3.ONE
+
+    var removed_cells := [Vector2i(0, -2), Vector2i(1, -2)]
+    for z in range(-2, 3):
+        for x in range(-2, 3):
+            if Vector2i(x, z) in removed_cells:
+                continue
+
+            var block_body := StaticBody3D.new()
+            block_body.name = "TestBlock_%d_%d" % [x, z]
+            block_body.position = Vector3(
+                float(x) * BLOCK_SIZE,
+                PLANET_RADIUS + BLOCK_SIZE * 0.5,
+                float(z) * BLOCK_SIZE
+            )
+
+            var block_visual := MeshInstance3D.new()
+            block_visual.mesh = block_mesh
+            block_visual.material_override = block_material
+            block_body.add_child(block_visual)
+
+            var block_collision := CollisionShape3D.new()
+            var block_shape := BoxShape3D.new()
+            block_shape.size = Vector3.ONE * BLOCK_SIZE
+            block_collision.shape = block_shape
+            block_body.add_child(block_collision)
+
+            planet_body.add_child(block_body)
+
+    print("Mining visual test: 2 adjacent 1x1x1 blocks are missing in front of spawn.")
+
 
 func _build_planet_mesh() -> ArrayMesh:
     var vertices := PackedVector3Array()
@@ -182,7 +223,7 @@ func _build_planet_mesh() -> ArrayMesh:
 func _create_player() -> void:
     _player = CharacterBody3D.new()
     _player.name = "Player"
-    _player.position = PLANET_CENTER + Vector3(0.0, PLANET_RADIUS + 1.15, 0.0)
+    _player.position = PLANET_CENTER + Vector3(0.0, PLANET_RADIUS + 1.9, 0.0)
     _player.floor_max_angle = deg_to_rad(55.0)
     _player.floor_snap_length = 0.5
     add_child(_player)
@@ -245,13 +286,16 @@ func _unhandled_input(event: InputEvent) -> void:
             print("Flashlight: %s" % ("ON" if flashlight.visible else "OFF"))
 
     if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-        _camera_yaw -= event.relative.x * MOUSE_SENSITIVITY
+        if _player != null:
+            var local_up := (_player.global_position - PLANET_CENTER).normalized()
+            if local_up.length_squared() > 0.5:
+                var yaw_rotation := Basis(local_up, -event.relative.x * MOUSE_SENSITIVITY)
+                _player.global_basis = yaw_rotation * _player.global_basis
         _camera_pitch = clampf(
             _camera_pitch + event.relative.y * MOUSE_SENSITIVITY,
             deg_to_rad(-35.0),
             deg_to_rad(70.0)
         )
-        _camera_pivot.rotation.y = _camera_yaw
         _camera.rotation.x = _camera_pitch
 
 
