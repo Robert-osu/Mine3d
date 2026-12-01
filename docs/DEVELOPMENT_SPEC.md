@@ -633,3 +633,25 @@ Chunk streaming now distinguishes three cases using conservative AABB-to-planet-
 The normal load-radius test still includes logical chunks inside the planet, so this optimization does not remove the ability to dig inward. It only skips initial visual generation where the occupancy is guaranteed uniform. Chunks that intersect the conservative terrain shell continue through the existing exact occupancy and mesh path.
 
 Validation on Godot 4.7.2 is still required: check that the chunk queue and active chunk workers fall sharply on initial spawn; confirm the surface appears normally; dig inward across a chunk boundary and verify the next interior chunk can produce cavity walls and collision; verify air chunks above the surface do not trigger worker scans. No runtime result is claimed by this change.
+
+### Persistent initial chunk geometry cache (2026-12-01)
+
+The first disk-cache layer is implemented in `World/Planet/planet_geometry_cache.gd`.
+
+- Initial chunk geometry results are stored under `user://mine3d_cache/`, separated by cache format version, terrain algorithm version/seed, planet size, and radius.
+- Before scheduling the expensive initial occupancy/face scan, the chunk loader computes a SHA-256 signature from the destroyed-section snapshot covering the chunk and its meshing halo. A matching cache entry supplies the already-built section vertex/normal arrays and bypasses the chunk worker.
+- Cache misses use the existing worker generator and write its section data after the result has been accepted by the main thread.
+- The cache stores geometry data only. It does not yet persist `section_deltas`, world metadata, player state, or multiplayer world saves. Those remain separate persistence work.
+- A cache miss or invalid/corrupt entry falls back to normal generation. The cache is an optimization and is never authoritative for occupancy, mining, or collision.
+- The first implementation performs cache file reads and writes on the main thread. If profiling shows disk I/O hitches, move serialization to background tasks without changing cache semantics.
+- The cache can be shared between worlds only when their fixed shape configuration and local delta snapshots are identical. Per-world seeds/world IDs must be added to the fingerprint if configurable worlds are introduced.
+
+Validation:
+
+```bash
+godot --headless --path . --editor --quit
+godot --headless --path . --script res://tools/planet_geometry_cache_test.gd
+```
+
+Then launch the game twice with the same planet scale and inspect the debug cache counters. The first run should record misses and writes; the second should record hits. Also mine across a section/chunk boundary, unload/reload the affected area, and confirm the changed geometry is regenerated rather than loaded from a stale cache. Compare the first and second startup surface-appearance times. No runtime validation or speedup is claimed until these tests are run on the target machine.
+
