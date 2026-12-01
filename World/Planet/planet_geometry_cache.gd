@@ -54,7 +54,7 @@ func make_signature(delta_snapshot: Dictionary) -> String:
 
     for section_key in section_keys:
         var delta: Variant = delta_snapshot.get(section_key)
-        if not delta is PackedByteArray:
+        if not (delta is PackedByteArray):
             continue
 
         var key_bytes := PackedByteArray()
@@ -88,7 +88,7 @@ func load_chunk(
     var payload: Variant = file.get_var()
     file.close()
 
-    if not payload is Dictionary:
+    if not (payload is Dictionary):
         cache_read_errors += 1
         cache_misses += 1
         return {}
@@ -96,27 +96,27 @@ func load_chunk(
     if (
         int(payload.get("format_version", -1)) != FORMAT_VERSION
         or str(payload.get("signature", "")) != signature
-        or not payload.get("sections", null) is Dictionary
+        or not (payload.get("sections", null) is Dictionary)
     ):
         cache_misses += 1
         return {}
 
     var sections: Dictionary = payload["sections"]
     for section_key_variant in sections:
-        if not section_key_variant is Vector3i:
+        if not (section_key_variant is Vector3i):
             cache_read_errors += 1
             cache_misses += 1
             return {}
 
         var section_data: Variant = sections[section_key_variant]
-        if not section_data is Dictionary:
+        if not (section_data is Dictionary):
             cache_read_errors += 1
             cache_misses += 1
             return {}
 
         if (
-            not section_data.get("vertices", null) is PackedVector3Array
-            or not section_data.get("normals", null) is PackedVector3Array
+            not (section_data.get("vertices", null) is PackedVector3Array)
+            or not (section_data.get("normals", null) is PackedVector3Array)
         ):
             cache_read_errors += 1
             cache_misses += 1
