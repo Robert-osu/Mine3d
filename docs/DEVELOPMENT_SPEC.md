@@ -437,3 +437,8 @@ The seam harness has now been extended to model the real input footprint: it cre
 A diagnostic view was added to the isolated prototype: it starts with an unshaded warm material to make the generated triangles visible independently of lighting, and F1 toggles between unshaded and per-pixel lit shading. No production runtime code was changed.
 
 **Next steps:** first inspect the unshaded patch and the F1 lit comparison. Then expand the captured tangent patch beyond a single 8³ section while preserving the same authoritative `Planet.is_solid()` source and correctly sized SDF halo. Only after a larger real-data patch is visually sound should deterministic planetary shape variation be prototyped, using one canonical occupancy/shape function shared by rendering, collision, and mining. Do not integrate the addon or replace the production mesher yet.
+
+
+### Captured surface volume correction (2026-12-01)
+
+The previous 8×8 capture held the radial X section fixed and varied only the tangent Y/Z coordinates. This produced a planar cross-section of the sphere (a disk), not a curved surface patch. The isolated capture now samples a contiguous 4×8×8 3D grid of 8³ sections (32×64×64 blocks) around the +X surface and combines each section at its correct 3D offset. This is intended to include the actual sphere curvature. The change is prototype-only and awaits user runtime/visual validation; production terrain code remains untouched.
