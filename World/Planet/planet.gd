@@ -84,6 +84,7 @@ var next_request_id: int = 0
 # -----------------------------------------------------------------------------
 
 const SECTION_GEOMETRY = preload("res://World/Planet/planet_section_geometry.gd")
+const CHUNK_GEOMETRY = preload("res://World/Planet/planet_chunk_geometry.gd")
 const COORDINATES = preload("res://World/Planet/planet_coordinates.gd")
 
 const CHUNK_MANAGER_SCRIPT = preload("res://World/Planet/planet_chunk_manager.gd")
@@ -274,9 +275,9 @@ func start_chunk_jobs() -> void:
         active_chunk_requests[key] = request_id
 
         var task_id: int = WorkerThreadPool.add_task(
-            _build_visible_cells.bind(key, delta_snapshot, request_id),
+            _build_visible_cells.bind(key, delta_snapshot, request_id, SIZE, RADIUS),
             false,
-            "Scan visible voxel blocks"
+            "Build voxel chunk geometry"
         )
         worker_task_ids[task_id] = {
             "key": key,
@@ -288,161 +289,24 @@ func start_chunk_jobs() -> void:
 func _build_visible_cells(
     key: Vector3i,
     delta_snapshot: Dictionary,
-    request_id: int
+    request_id: int,
+    planet_size: int,
+    planet_radius: float
 ) -> void:
+    # В worker передаются только снимок данных и неизменяемые параметры.
+    # Модуль геометрии не обращается к Planet или SceneTree.
+    var section_build_data: Dictionary = CHUNK_GEOMETRY.build_visible_sections(
+        key,
+        delta_snapshot,
+        planet_size,
+        planet_radius,
+        CHUNK_SIZE,
+        SECTION_SIZE,
+        FACE_VERTICES,
+        FACE_NORMALS
+    )
 
-    const SNAP_SIZE := CHUNK_SIZE + 2
-    const SNAP_AREA := SNAP_SIZE * SNAP_SIZE
-    const SNAP_VOLUME := SNAP_AREA * SNAP_SIZE
-
-    # 1. Создаём компактную карту заполненности чанка.
-    # Внешний слой нужен для проверки соседей на границах.
-    var occupancy := PackedByteArray()
-    occupancy.resize(SNAP_VOLUME)
-
-    var has_deltas := not delta_snapshot.is_empty()
-
-    var half_size := float(SIZE) * 0.5
-    var radius_squared := RADIUS * RADIUS
-
-    var chunk_origin := key * CHUNK_SIZE
-
-    # Заполняем карту один раз.
-    for z in range(-1, CHUNK_SIZE + 1):
-        var gz := chunk_origin.z + z
-        var dz := float(gz) + 0.5 - half_size
-        var dz_squared := dz * dz
-
-        for y in range(-1, CHUNK_SIZE + 1):
-            var gy := chunk_origin.y + y
-            var dy := float(gy) + 0.5 - half_size
-            var dyz_squared := dy * dy + dz_squared
-
-            for x in range(-1, CHUNK_SIZE + 1):
-                var gx := chunk_origin.x + x
-
-                if (
-                    gx < 0 or gx >= SIZE
-                    or gy < 0 or gy >= SIZE
-                    or gz < 0 or gz >= SIZE
-                ):
-                    continue
-
-                var dx := float(gx) + 0.5 - half_size
-
-                if dx * dx + dyz_squared > radius_squared:
-                    continue
-
-                # Проверяем разрушение блока.
-                if has_deltas:
-                    var section_id := Vector3i(
-                        gx >> 3,
-                        gy >> 3,
-                        gz >> 3
-                    )
-
-                    if delta_snapshot.has(section_id):
-                        var delta: PackedByteArray = delta_snapshot[section_id]
-
-                        var local_index: int = (
-                            ((gz & 7) << 6)
-                            | ((gy & 7) << 3)
-                            | (gx & 7)
-                        )
-
-                        if delta[local_index] != 0:
-                            continue
-
-                var index := (
-                    (z + 1) * SNAP_AREA
-                    + (y + 1) * SNAP_SIZE
-                    + (x + 1)
-                )
-
-                occupancy[index] = 1
-
-    # 2. Строим геометрию, используя только готовую карту.
-    var section_build_data: Dictionary = {}
-
-    # Смещения соседей в линейном массиве.
-    var neighbor_offsets: Array[int] = [
-        1,
-        -1,
-        SNAP_SIZE,
-        -SNAP_SIZE,
-        SNAP_AREA,
-        -SNAP_AREA
-    ]
-
-    for z in range(CHUNK_SIZE):
-        for y in range(CHUNK_SIZE):
-            for x in range(CHUNK_SIZE):
-
-                var center_index := (
-                    (z + 1) * SNAP_AREA
-                    + (y + 1) * SNAP_SIZE
-                    + (x + 1)
-                )
-
-                if occupancy[center_index] == 0:
-                    continue
-
-                # Секция внутри чанка.
-                var section_key := Vector3i(
-                    x / SECTION_SIZE,
-                    y / SECTION_SIZE,
-                    z / SECTION_SIZE
-                )
-
-                var section_data: Dictionary
-
-                if section_build_data.has(section_key):
-                    section_data = section_build_data[section_key]
-                else:
-                    section_data = {
-                        "vertices": PackedVector3Array(),
-                        "normals": PackedVector3Array()
-                    }
-                    section_build_data[section_key] = section_data
-
-                var vertices: PackedVector3Array = section_data["vertices"]
-                var normals: PackedVector3Array = section_data["normals"]
-
-                var block_origin := Vector3(
-                    x % SECTION_SIZE,
-                    y % SECTION_SIZE,
-                    z % SECTION_SIZE
-                )
-
-                # Добавляем только открытые грани.
-                for face_index in range(6):
-
-                    var neighbor_index := (
-                        center_index + neighbor_offsets[face_index]
-                    )
-
-                    if occupancy[neighbor_index] != 0:
-                        continue
-
-                    var face: Array = FACE_VERTICES[face_index]
-
-                    var a: Vector3 = block_origin + face[0]
-                    var b: Vector3 = block_origin + face[1]
-                    var c: Vector3 = block_origin + face[2]
-                    var d: Vector3 = block_origin + face[3]
-
-                    vertices.append_array([
-                        a, c, b,
-                        a, d, c
-                    ])
-
-                    for i in range(6):
-                        normals.append(FACE_NORMALS[face_index])
-
-                section_data["vertices"] = vertices
-                section_data["normals"] = normals
-
-    # 3. Передаём готовые данные главному потоку.
+    # Публикуем готовые данные главному потоку.
     completed_mutex.lock()
 
     completed_chunk_data[request_id] = {
@@ -452,7 +316,6 @@ func _build_visible_cells(
     }
 
     completed_mutex.unlock()
-
 
 
 func apply_completed_chunk_data() -> void:
