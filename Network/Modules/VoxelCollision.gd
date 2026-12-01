@@ -146,7 +146,6 @@ static func move_capsule(
 
     return position
 
-
 # Верхняя граница перемещения любой точки капсулы за t in [0, 1]:
 # поступательное перемещение плюс дуговое смещение концов осевого сегмента.
 static func _swept_travel_bound(
@@ -160,7 +159,6 @@ static func _swept_travel_bound(
     var angular_bound: float = displacement.length() / radial_distance
     var half_segment: float = COLLISION_HEIGHT * 0.5 - COLLISION_RADIUS
     return displacement.length() + half_segment * angular_bound
-
 
 # Возвращает минимальный зазор между капсулой и блоками.
 # В normals добавляются все контакты, находящиеся в пределах небольшого
@@ -263,127 +261,6 @@ static func _get_capsule_separation(
 
     return best_separation
 
-
-# Повторные проверки одной ячейки внутри одного move_capsule()
-# используют результат первого обращения к планете.
-# При null сохраняется обычное поведение без кэширования.
-static func _is_solid_cached(
-    planet: Planet,
-    x: int,
-    y: int,
-    z: int,
-    solid_cache: Variant
-) -> bool:
-
-    if solid_cache == null:
-        return planet.is_solid(x, y, z)
-
-    var cell := Vector3i(x, y, z)
-    if solid_cache.has(cell):
-        return bool(solid_cache[cell])
-
-    var solid: bool = planet.is_solid(x, y, z)
-    solid_cache[cell] = solid
-    return solid
-
-
-# Находит точку отрезка с минимальным расстоянием до AABB.
-# Квадрат расстояния кусочно-квадратичен: его формула меняется
-# только там, где координата отрезка пересекает грань коробки.
-# Поэтому минимум можно найти точно, без 24 итераций тернарного поиска.
-static func _closest_segment_point_to_box(
-    point_a: Vector3,
-    point_b: Vector3,
-    box_min: Vector3,
-    box_max: Vector3
-) -> Vector3:
-
-    var direction: Vector3 = point_b - point_a
-    var breakpoints: Array[float] = [0.0, 1.0]
-
-    for axis in range(3):
-        var start_value: float = point_a[axis]
-        var axis_delta: float = direction[axis]
-
-        if absf(axis_delta) < 0.0000001:
-            continue
-
-        var min_t: float = (box_min[axis] - start_value) / axis_delta
-        var max_t: float = (box_max[axis] - start_value) / axis_delta
-
-        if min_t > 0.0 and min_t < 1.0:
-            breakpoints.append(min_t)
-        if max_t > 0.0 and max_t < 1.0:
-            breakpoints.append(max_t)
-
-    breakpoints.sort()
-
-    var best_t: float = 0.0
-    var best_distance_squared: float = _point_box_distance_squared(
-        point_a,
-        box_min,
-        box_max
-    )
-
-    for i in range(breakpoints.size() - 1):
-        var interval_start: float = breakpoints[i]
-        var interval_end: float = breakpoints[i + 1]
-        var midpoint: float = (interval_start + interval_end) * 0.5
-        var midpoint_point: Vector3 = point_a + direction * midpoint
-
-        var quadratic_a: float = 0.0
-        var quadratic_b: float = 0.0
-
-        for axis in range(3):
-            var boundary: float
-            var outside: bool = false
-
-            if midpoint_point[axis] < box_min[axis]:
-                boundary = box_min[axis]
-                outside = true
-            elif midpoint_point[axis] > box_max[axis]:
-                boundary = box_max[axis]
-                outside = true
-
-            if outside:
-                var offset: float = point_a[axis] - boundary
-                var slope: float = direction[axis]
-                quadratic_a += slope * slope
-                quadratic_b += offset * slope
-
-        var candidate_t: float = interval_start
-        if quadratic_a > 0.0000001:
-            candidate_t = clampf(
-                -quadratic_b / quadratic_a,
-                interval_start,
-                interval_end
-            )
-
-        var candidate_point: Vector3 = point_a + direction * candidate_t
-        var candidate_distance_squared: float = _point_box_distance_squared(
-            candidate_point,
-            box_min,
-            box_max
-        )
-
-        if candidate_distance_squared < best_distance_squared:
-            best_distance_squared = candidate_distance_squared
-            best_t = candidate_t
-
-    return point_a + direction * best_t
-
-
-# Квадрат расстояния от точки до AABB.
-static func _point_box_distance_squared(
-    point: Vector3,
-    box_min: Vector3,
-    box_max: Vector3
-) -> float:
-
-    var closest: Vector3 = point.clamp(box_min, box_max)
-
-    return point.distance_squared_to(closest)
-
 static func get_capsule_collision(
     planet: Planet,
     world_position: Vector3,
@@ -465,6 +342,42 @@ static func get_capsule_collision(
         result.penetration = best_penetration
 
     return result
+
+static func resolve_capsule_collision(
+    planet: Planet,
+    world_position: Vector3,
+    world_up: Vector3,
+    initial_collision: CollisionResult = null,
+    solid_cache: Variant = null
+) -> Vector3:
+
+    var position := world_position
+
+    # Первый контакт уже был рассчитан вызывающей функцией.
+    # Используем его, чтобы не сканировать ту же позицию повторно.
+    var collision: CollisionResult = initial_collision
+
+    # Несколько проходов нужны, чтобы обработать углы,
+    # где капсула одновременно касается нескольких блоков.
+    for i in range(4):
+
+        if collision == null:
+            collision = get_capsule_collision(
+                planet,
+                position,
+                world_up,
+                solid_cache
+            )
+
+        if not collision.collided:
+            break
+
+        position += collision.normal * (
+            collision.penetration + 0.001
+        )
+        collision = null
+
+    return position
 
 # Проверяет опору короткими лучами под компактной площадкой
 # у нижнего полюса капсулы. Учитываются только открытые грани блоков.
@@ -550,7 +463,6 @@ static func has_capsule_support(
                 return true
 
     return false
-
 
 # Ищет пересечение короткого луча с открытой гранью блока.
 # Проверяем все возможные верхние грани, а не только dominant axis:
@@ -644,6 +556,124 @@ static func _support_ray_hits_open_face(
 
     return false
 
+# Повторные проверки одной ячейки внутри одного move_capsule()
+# используют результат первого обращения к планете.
+# При null сохраняется обычное поведение без кэширования.
+static func _is_solid_cached(
+    planet: Planet,
+    x: int,
+    y: int,
+    z: int,
+    solid_cache: Variant
+) -> bool:
+
+    if solid_cache == null:
+        return planet.is_solid(x, y, z)
+
+    var cell := Vector3i(x, y, z)
+    if solid_cache.has(cell):
+        return bool(solid_cache[cell])
+
+    var solid: bool = planet.is_solid(x, y, z)
+    solid_cache[cell] = solid
+    return solid
+
+# Находит точку отрезка с минимальным расстоянием до AABB.
+# Квадрат расстояния кусочно-квадратичен: его формула меняется
+# только там, где координата отрезка пересекает грань коробки.
+# Поэтому минимум можно найти точно, без 24 итераций тернарного поиска.
+static func _closest_segment_point_to_box(
+    point_a: Vector3,
+    point_b: Vector3,
+    box_min: Vector3,
+    box_max: Vector3
+) -> Vector3:
+
+    var direction: Vector3 = point_b - point_a
+    var breakpoints: Array[float] = [0.0, 1.0]
+
+    for axis in range(3):
+        var start_value: float = point_a[axis]
+        var axis_delta: float = direction[axis]
+
+        if absf(axis_delta) < 0.0000001:
+            continue
+
+        var min_t: float = (box_min[axis] - start_value) / axis_delta
+        var max_t: float = (box_max[axis] - start_value) / axis_delta
+
+        if min_t > 0.0 and min_t < 1.0:
+            breakpoints.append(min_t)
+        if max_t > 0.0 and max_t < 1.0:
+            breakpoints.append(max_t)
+
+    breakpoints.sort()
+
+    var best_t: float = 0.0
+    var best_distance_squared: float = _point_box_distance_squared(
+        point_a,
+        box_min,
+        box_max
+    )
+
+    for i in range(breakpoints.size() - 1):
+        var interval_start: float = breakpoints[i]
+        var interval_end: float = breakpoints[i + 1]
+        var midpoint: float = (interval_start + interval_end) * 0.5
+        var midpoint_point: Vector3 = point_a + direction * midpoint
+
+        var quadratic_a: float = 0.0
+        var quadratic_b: float = 0.0
+
+        for axis in range(3):
+            var boundary: float
+            var outside: bool = false
+
+            if midpoint_point[axis] < box_min[axis]:
+                boundary = box_min[axis]
+                outside = true
+            elif midpoint_point[axis] > box_max[axis]:
+                boundary = box_max[axis]
+                outside = true
+
+            if outside:
+                var offset: float = point_a[axis] - boundary
+                var slope: float = direction[axis]
+                quadratic_a += slope * slope
+                quadratic_b += offset * slope
+
+        var candidate_t: float = interval_start
+        if quadratic_a > 0.0000001:
+            candidate_t = clampf(
+                -quadratic_b / quadratic_a,
+                interval_start,
+                interval_end
+            )
+
+        var candidate_point: Vector3 = point_a + direction * candidate_t
+        var candidate_distance_squared: float = _point_box_distance_squared(
+            candidate_point,
+            box_min,
+            box_max
+        )
+
+        if candidate_distance_squared < best_distance_squared:
+            best_distance_squared = candidate_distance_squared
+            best_t = candidate_t
+
+    return point_a + direction * best_t
+
+# Квадрат расстояния от точки до AABB.
+static func _point_box_distance_squared(
+    point: Vector3,
+    box_min: Vector3,
+    box_max: Vector3
+) -> float:
+
+    var closest: Vector3 = point.clamp(box_min, box_max)
+
+    return point.distance_squared_to(closest)
+
 static func _get_segment_box_contact(
     point_a: Vector3,
     point_b: Vector3,
@@ -708,41 +738,3 @@ static func _get_segment_box_contact(
     result.penetration = radius + distances[nearest_index]
 
     return result
-
-static func resolve_capsule_collision(
-    planet: Planet,
-    world_position: Vector3,
-    world_up: Vector3,
-    initial_collision: CollisionResult = null,
-    solid_cache: Variant = null
-) -> Vector3:
-
-    var position := world_position
-
-    # Первый контакт уже был рассчитан вызывающей функцией.
-    # Используем его, чтобы не сканировать ту же позицию повторно.
-    var collision: CollisionResult = initial_collision
-
-    # Несколько проходов нужны, чтобы обработать углы,
-    # где капсула одновременно касается нескольких блоков.
-    for i in range(4):
-
-        if collision == null:
-            collision = get_capsule_collision(
-                planet,
-                position,
-                world_up,
-                solid_cache
-            )
-
-        if not collision.collided:
-            break
-
-        position += collision.normal * (
-            collision.penetration + 0.001
-        )
-        collision = null
-
-    return position
-
-
