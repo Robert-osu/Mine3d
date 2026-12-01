@@ -177,15 +177,31 @@ func chunk_intersects_planet(key: Vector3i) -> bool:
         key.y * planet.CHUNK_SIZE,
         key.z * planet.CHUNK_SIZE
     )
-
     var chunk_max: Vector3 = chunk_min + Vector3.ONE * planet.CHUNK_SIZE
     var center: Vector3 = planet.get_planet_center()
 
+    # Для рендеринга нужны только чанки, пересекающие оболочку поверхности.
+    # Проверки только min_distance <= max_radius было недостаточно:
+    # она принимала каждый чанк глубоко внутри сплошного тела планеты.
     var closest: Vector3 = center.clamp(chunk_min, chunk_max)
     var min_distance_squared: float = closest.distance_squared_to(center)
+    var min_surface_radius: float = planet.get_min_shape_radius()
+    var max_surface_radius: float = planet.get_max_shape_radius()
 
-    # Чанк должен пересекать объём планеты.
-    return min_distance_squared <= planet.get_max_shape_radius() * planet.get_max_shape_radius()
+    if min_distance_squared > max_surface_radius * max_surface_radius:
+        return false
+
+    # Максимальное расстояние от центра до любой точки AABB чанка.
+    var farthest_offset := Vector3(
+        maxf(absf(chunk_min.x - center.x), absf(chunk_max.x - center.x)),
+        maxf(absf(chunk_min.y - center.y), absf(chunk_max.y - center.y)),
+        maxf(absf(chunk_min.z - center.z), absf(chunk_max.z - center.z))
+    )
+    var max_distance_squared: float = farthest_offset.length_squared()
+
+    # Если весь чанк лежит внутри минимально возможного радиуса,
+    # он гарантированно находится в сплошном внутреннем объёме.
+    return max_distance_squared >= min_surface_radius * min_surface_radius
 
 
 func create_chunk(key: Vector3i) -> void:
