@@ -228,10 +228,11 @@ func unload_chunk(key: Vector3i) -> void:
 
 
 func section_priority_distance(chunk_key: Vector3i, section_key: Vector3i) -> float:
-    var section_center := Vector3(
+    var section_origin: Vector3i = (
         chunk_key * planet.CHUNK_SIZE
         + section_key * planet.SECTION_SIZE
-    ) + Vector3.ONE * (planet.SECTION_SIZE * 0.5)
+    )
+    var section_center: Vector3 = Vector3(section_origin) + Vector3.ONE * (float(planet.SECTION_SIZE) * 0.5)
 
     var best_distance_squared: float = INF
     for source_position in streaming_source_positions:
