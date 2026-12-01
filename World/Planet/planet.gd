@@ -533,6 +533,10 @@ func get_planet_center() -> Vector3:
     return Vector3(SIZE, SIZE, SIZE) * 0.5
 
 
+func get_min_shape_radius() -> float:
+    return RADIUS * (1.0 - PLANET_SHAPE.MAX_DISPLACEMENT_RATIO)
+
+
 func get_max_shape_radius() -> float:
     return PLANET_SHAPE.maximum_surface_radius(RADIUS)
 
