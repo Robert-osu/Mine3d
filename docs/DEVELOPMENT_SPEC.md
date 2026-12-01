@@ -442,3 +442,8 @@ A diagnostic view was added to the isolated prototype: it starts with an unshade
 ### Captured surface volume correction (2026-12-01)
 
 The previous 8×8 capture held the radial X section fixed and varied only the tangent Y/Z coordinates. This produced a planar cross-section of the sphere (a disk), not a curved surface patch. The isolated capture now samples a contiguous 4×8×8 3D grid of 8³ sections (32×64×64 blocks) around the +X surface and combines each section at its correct 3D offset. This is intended to include the actual sphere curvature. The change is prototype-only and awaits user runtime/visual validation; production terrain code remains untouched.
+
+
+### Global SDF conversion experiment (2026-12-01)
+
+The user's 4×8×8 real-planet capture completed on Godot 4.7.2: 256 sections, 160 empty sections, 9,154 vertices, 12,326 triangles, SDF conversion 7,095.05 ms, Transvoxel 15.59 ms. This indicates that SDF preparation, not meshing, dominates the prototype cost. The per-section capture duplicated overlapping 17³ occupancy halos and computed two EDT fields independently for each tile. The prototype is being changed to capture one global occupancy volume (with the full radius-3 halo and asymmetric Transvoxel padding), compute global EDT fields once, and crop 11³ section buffers from that shared field. This is a prototype optimization only. Validation must compare the resulting section SDF values against the previous independent per-section conversion and confirm seam fixtures still pass; no production runtime integration is authorized by this experiment.
