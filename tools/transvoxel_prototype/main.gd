@@ -20,6 +20,7 @@ var _mesh_instance: MeshInstance3D
 var _camera: Camera3D
 var _mined_cell := Vector3i(18, 12, 12)
 var _mined := true
+var _unshaded_view := true
 
 var _captured_mode := false
 var _captured_occupancy := PackedByteArray()
@@ -68,6 +69,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				return
 			_mined = not _mined
 			_rebuild_mesh()
+		elif event.keycode == KEY_F1:
+			_unshaded_view = not _unshaded_view
+			_update_material_mode()
+			print("Material view: %s" % ("unshaded" if _unshaded_view else "lit"))
 
 
 func _load_capture() -> bool:
@@ -103,10 +108,11 @@ func _create_view() -> void:
 	_mesh_instance.name = "TransvoxelMesh"
 
 	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(0.43, 0.32, 0.22)
+	material.albedo_color = Color(0.72, 0.62, 0.48)
 	material.roughness = 0.96
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_mesh_instance.material_override = material
+	_update_material_mode()
 	add_child(_mesh_instance)
 
 	_camera = Camera3D.new()
@@ -123,6 +129,19 @@ func _create_view() -> void:
 	light.rotation_degrees = Vector3(-42.0, -32.0, 0.0)
 	light.light_energy = 1.4
 	add_child(light)
+
+
+func _update_material_mode() -> void:
+	if _mesh_instance == null:
+		return
+	var material := _mesh_instance.material_override as StandardMaterial3D
+	if material == null:
+		return
+	material.shading_mode = (
+		BaseMaterial3D.SHADING_MODE_UNSHADED
+		if _unshaded_view
+		else BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	)
 
 
 func _rebuild_mesh() -> void:
