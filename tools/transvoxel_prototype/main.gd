@@ -192,7 +192,7 @@ func _create_player() -> void:
     _camera.far = 100000.0
     _camera.current = true
     _camera_pivot.add_child(_camera)
-    _camera.look_at(Vector3(0.0, 0.4, 0.0), Vector3.UP)
+    # Camera looks along local -Z; pitch is set directly in the pivot's local frame.
     _camera.rotation.x = _camera_pitch
 
 
