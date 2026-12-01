@@ -308,36 +308,36 @@ static func _build_fixture_occupancy(kind: int, size: int) -> PackedByteArray:
 		for y in range(size):
 			for x in range(size):
 				var p := Vector3(x, y, z) - Vector3.ONE * center
-			var solid := false
-			match kind:
-				0:
-					var detail := (
-						0.52 * sin(p.x * 0.82 + p.z * 0.31) * cos(p.y * 0.73 - p.x * 0.27)
-						+ 0.24 * sin(p.z * 1.31 + p.y * 0.46)
-					)
-					solid = p.length() <= float(size) * 0.30 + detail
-				1:
-					solid = x < int(center)
-				2:
-					solid = x < int(center) and y < int(center) and z < int(center)
-				3:
-					solid = x < int(center) or y < int(center) or z < int(center)
-				4:
-					solid = x == int(center) and y >= 2 and y < size - 2 and z >= 2 and z < size - 2
-				5:
-					solid = not (absf(float(y) - center) <= 1.0 and absf(float(z) - center) <= 1.0)
-				6:
-					var ground := float(y) < center + 2.0 + 1.5 * sin(float(x) * 0.35)
-					var cave_center := Vector3(center, center - 3.0, center)
-					var cave := (Vector3(x, y, z) - cave_center).length() < 4.0
-					solid = ground and not cave
-			7:
-					var detail := 0.35 * sin(p.x * 0.7) * cos(p.z * 0.6)
-					solid = p.length() <= float(size) * 0.34 + detail
-					# Remove one whole block from the otherwise solid planet.
-					if x == int(center) and y == int(center) and z == int(center):
-						solid = false
-			occupancy[_volume_index(x, y, z, size)] = 1 if solid else 0
+				var solid := false
+				match kind:
+					0:
+						var sphere_detail := (
+							0.52 * sin(p.x * 0.82 + p.z * 0.31) * cos(p.y * 0.73 - p.x * 0.27)
+							+ 0.24 * sin(p.z * 1.31 + p.y * 0.46)
+						)
+						solid = p.length() <= float(size) * 0.30 + sphere_detail
+					1:
+						solid = x < int(center)
+					2:
+						solid = x < int(center) and y < int(center) and z < int(center)
+					3:
+						solid = x < int(center) or y < int(center) or z < int(center)
+					4:
+						solid = x == int(center) and y >= 2 and y < size - 2 and z >= 2 and z < size - 2
+					5:
+						solid = not (absf(float(y) - center) <= 1.0 and absf(float(z) - center) <= 1.0)
+					6:
+						var ground := float(y) < center + 2.0 + 1.5 * sin(float(x) * 0.35)
+						var cave_center := Vector3(center, center - 3.0, center)
+						var cave := (Vector3(x, y, z) - cave_center).length() < 4.0
+						solid = ground and not cave
+					7:
+						var mined_sphere_detail := 0.35 * sin(p.x * 0.7) * cos(p.z * 0.6)
+						solid = p.length() <= float(size) * 0.34 + mined_sphere_detail
+						# Remove one whole block from the otherwise solid planet.
+						if x == int(center) and y == int(center) and z == int(center):
+							solid = false
+				occupancy[_volume_index(x, y, z, size)] = 1 if solid else 0
 	return occupancy
 
 static func _build_bounded_sdf(
