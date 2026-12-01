@@ -179,7 +179,7 @@ func chunk_intersects_planet(key: Vector3i) -> bool:
     var min_distance_squared: float = closest.distance_squared_to(center)
 
     # Чанк должен пересекать объём планеты.
-    return min_distance_squared <= planet.RADIUS * planet.RADIUS
+    return min_distance_squared <= planet.get_max_shape_radius() * planet.get_max_shape_radius()
 
 
 func create_chunk(key: Vector3i) -> void:
