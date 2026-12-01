@@ -405,7 +405,7 @@ func _process_pending_initial_sections() -> void:
                 section_data["vertices"],
                 section_data["normals"]
             )
-            section_manager.mesh_install_time_ms += float(Time.get_ticks_usec() - install_started_usec) / 1000.0
+            section_manager.geometry_install_time_ms += float(Time.get_ticks_usec() - install_started_usec) / 1000.0
 
             cursor += 1
             budget -= 1
