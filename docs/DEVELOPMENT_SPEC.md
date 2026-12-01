@@ -242,6 +242,24 @@ No scheduler or terrain code has been changed as part of this audit.
 6. Do not integrate the addon into the production section pipeline or replace the current mesher until visual quality, seam behavior, threading, memory, and comparative performance have been measured.
 
 No production terrain, collision, mining, storage, or networking code has been changed as part of the completed SDF optimization.
+
+### Multi-scale planetary-shape experiment — implementation pending user run (2026-12-01)
+
+The isolated prototype now contains a first deterministic shape experiment:
+
+- New helper: `tools/transvoxel_prototype/planet_shape_experiment.gd`.
+- Shape is evaluated from each block centre's normalized direction from the planet centre. Three seeded `FastNoiseLite` fields produce broad elevation, medium-scale variation/ridges, and restrained fine detail. Default seed: `73421`.
+- Current radial amplitude fractions are 0.08 (broad), 0.025 (medium), 0.025 (ridge profile), and 0.008 (fine). The theoretical combined bound is approximately ±0.127R, below the available world half-extent margin of 2/14R for the current spherical planet dimensions. These are initial test values, not accepted final tuning.
+- The capture now covers 6×12×12 adjacent sections (48×96×96 blocks) around the +X surface. The global occupancy source is expected to be 57×105×105 samples with the currently verified 1/2 Transvoxel padding and radius-3 SDF halo.
+- The viewer camera distance scales with the captured patch extent. Capture metadata records whether the shape experiment was enabled and its seed.
+- Set `USE_SHAPE_EXPERIMENT := false` in `capture_planet.gd` to capture the original spherical `Planet.is_solid()` occupancy for an A/B comparison.
+
+**Important boundary:** this experiment changes the captured block occupancy before SDF conversion; it is not a visual-only mesh displacement. However, the helper is currently used only by the isolated capture utility. It does not yet preserve `PlanetBlockStore` deltas or feed collision, mining, chunk generation, or section snapshots. It is therefore not a canonical Mine3d world-shape implementation and must not be merged into production consumers in its current form.
+
+**Next validation required from the user:** run the capture and viewer on Godot 4.7.2, inspect the larger patch from multiple angles, and report the capture/SDF/mesh timings plus a screenshot. Then compare against a baseline capture with `USE_SHAPE_EXPERIMENT := false`. Tune the noise domains and amplitudes based on the visible silhouette and measured block-scale features. Do not proceed to production shape integration until the same pure world-coordinate occupancy rule can be shared by every world consumer and tested across chunk/section boundaries, collision, mining, and persistence.
+
+No production terrain, collision, mining, storage, or networking code has been changed by this shape experiment.
+
 ## 10. Open decisions
 
 Record answers here when confirmed by the project owner:
