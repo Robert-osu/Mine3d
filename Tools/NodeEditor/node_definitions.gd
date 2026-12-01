@@ -65,6 +65,120 @@ const DEFINITIONS := {
         ],
         "outputs": [],
         "properties": []
+    },
+
+    "MoveForward": {
+        "title": "Move Forward",
+        "category": "Robot",
+        "inputs": [
+            {"name": "Exec", "type": "exec"}
+        ],
+        "outputs": [
+            {"name": "Exec", "type": "exec"}
+        ],
+        "properties": [
+            {
+                "name": "Distance",
+                "type": "float",
+                "default": 1.0
+            }
+        ]
+    },
+
+    "MoveBackward": {
+        "title": "Move Backward",
+        "category": "Robot",
+        "inputs": [
+            {"name": "Exec", "type": "exec"}
+        ],
+        "outputs": [
+            {"name": "Exec", "type": "exec"}
+        ],
+        "properties": [
+            {
+                "name": "Distance",
+                "type": "float",
+                "default": 1.0
+            }
+        ]
+    },
+
+    "TurnLeft": {
+        "title": "Turn Left",
+        "category": "Robot",
+        "inputs": [
+            {"name": "Exec", "type": "exec"}
+        ],
+        "outputs": [
+            {"name": "Exec", "type": "exec"}
+        ],
+        "properties": [
+            {
+                "name": "Angle",
+                "type": "float",
+                "default": 90.0
+            }
+        ]
+    },
+
+    "TurnRight": {
+        "title": "Turn Right",
+        "category": "Robot",
+        "inputs": [
+            {"name": "Exec", "type": "exec"}
+        ],
+        "outputs": [
+            {"name": "Exec", "type": "exec"}
+        ],
+        "properties": [
+            {
+                "name": "Angle",
+                "type": "float",
+                "default": 90.0
+            }
+        ]
+    },
+
+    "Jump": {
+        "title": "Jump",
+        "category": "Robot",
+        "inputs": [
+            {"name": "Exec", "type": "exec"}
+        ],
+        "outputs": [
+            {"name": "Exec", "type": "exec"}
+        ],
+        "properties": []
+    },
+
+    "Mine": {
+        "title": "Mine",
+        "category": "Robot",
+        "inputs": [
+            {"name": "Exec", "type": "exec"}
+        ],
+        "outputs": [
+            {"name": "Exec", "type": "exec"}
+        ],
+        "properties": []
+    },
+
+    "Wait": {
+        "title": "Wait",
+        "category": "Robot",
+        "inputs": [
+            {"name": "Exec", "type": "exec"}
+        ],
+        "outputs": [
+            {"name": "Exec", "type": "exec"}
+        ],
+        "properties": [
+            {
+                "name": "Duration",
+                "type": "float",
+                "default": 1.0
+            }
+        ]
     }
 }
 
