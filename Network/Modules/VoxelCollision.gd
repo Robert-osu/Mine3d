@@ -22,6 +22,9 @@ class ContactResult:
     var normal: Vector3 = Vector3.ZERO
     var penetration: float = 0.0
 
+# -----------------------------------------------------------------------------
+# Swept movement and continuous collision detection
+# -----------------------------------------------------------------------------
 # Консервативное swept-продвижение капсулы с обработкой скольжения.
 static func move_capsule(
     planet: Planet,
@@ -261,6 +264,9 @@ static func _get_capsule_separation(
 
     return best_separation
 
+# -----------------------------------------------------------------------------
+# Penetration detection and resolution
+# -----------------------------------------------------------------------------
 static func get_capsule_collision(
     planet: Planet,
     world_position: Vector3,
@@ -379,6 +385,9 @@ static func resolve_capsule_collision(
 
     return position
 
+# -----------------------------------------------------------------------------
+# Ground support detection
+# -----------------------------------------------------------------------------
 # Проверяет опору короткими лучами под компактной площадкой
 # у нижнего полюса капсулы. Учитываются только открытые грани блоков.
 static func has_capsule_support(
@@ -556,6 +565,9 @@ static func _support_ray_hits_open_face(
 
     return false
 
+# -----------------------------------------------------------------------------
+# Shared voxel cache and geometric helpers
+# -----------------------------------------------------------------------------
 # Повторные проверки одной ячейки внутри одного move_capsule()
 # используют результат первого обращения к планете.
 # При null сохраняется обычное поведение без кэширования.
