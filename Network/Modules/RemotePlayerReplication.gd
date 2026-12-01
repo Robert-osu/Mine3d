@@ -186,7 +186,7 @@ func clear() -> void:
 
 func update_players() -> void:
 	var now := Time.get_ticks_msec() / 1000.0
-	var interpolation_delay_ticks := (
+	var interpolation_delay_ticks: float = (
 		network.settings.interpolation_delay / SERVER_TICK_DELTA
 	)
 
@@ -208,7 +208,7 @@ func update_players() -> void:
 
 		# Дальность влияет только на отображение, но не на историю снимков.
 		if is_instance_valid(network.local_player):
-			var visibility_distance := network.settings.remote_player_visibility_distance
+			var visibility_distance: float = float(network.settings.remote_player_visibility_distance)
 			remote_player.visible = (
 				remote_player.global_position.distance_squared_to(
 					network.local_player.global_position
@@ -226,7 +226,7 @@ func update_players() -> void:
 			float(latest_tick)
 			+ maxf(now - latest_received_at, 0.0) / SERVER_TICK_DELTA
 		)
-		var render_tick := estimated_server_tick - interpolation_delay_ticks
+		var render_tick: float = estimated_server_tick - interpolation_delay_ticks
 
 		# Оставляем снимок до render_tick и следующий за ним.
 		while history.size() > 2:
@@ -279,8 +279,10 @@ func update_players() -> void:
 			)
 			up = (position - center).normalized()
 
-			var first_up: Vector3 = (first["position"] as Vector3 - center).normalized()
-			var second_up: Vector3 = (second["position"] as Vector3 - center).normalized()
+			var first_position: Vector3 = first["position"]
+			var second_position: Vector3 = second["position"]
+			var first_up: Vector3 = (first_position - center).normalized()
+			var second_up: Vector3 = (second_position - center).normalized()
 			heading = _interpolate_tangent_heading(
 				first["heading"],
 				first_up,
