@@ -54,6 +54,6 @@ The initial SDF conversion uses a bounded nearest-opposite-voxel search. It is a
 - The mined cell is removed from the occupancy source before SDF conversion.
 - SDF exists only for this test invocation; no data is saved or replicated.
 - No worker-thread call is made. The GDScript-facing `build_mesh()` wrapper creates Godot mesh resources, so its worker-thread safety is not assumed.
-- The shared-sample check is a seam-input prerequisite, not proof of crack-free mesh boundaries; boundary-vertex comparison is still required.
+- Startup compares both the overlapping SDF samples and the generated vertices on the shared section plane. This is a geometric boundary check for the deterministic fixture, not yet a proof for captured Mine3d terrain or all topologies.
 - Section occupancy is currently synthetic and deterministic, not captured from Mine3d's authoritative block store.
-- The bounded nearest-opposite search is still the only implemented converter; an EDT comparison and local Godot 4.7.2 execution remain outstanding.
+- The bounded nearest-opposite search is still the only implemented converter; an EDT comparison, captured Mine3d occupancy input, and local Godot 4.7.2 execution remain outstanding.
