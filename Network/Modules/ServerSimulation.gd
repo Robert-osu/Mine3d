@@ -58,7 +58,7 @@ func _simulate_player(
 		server_player.buttons,
 		server_player.previous_buttons,
 		delta,
-		settings
+		network.settings
 	)
 
 	server_player.position = result["position"]
@@ -79,8 +79,8 @@ func _simulate_player(
 		var mined_cell: Vector3i = network.mining_network.server_mine_block(
 			server_player,
 			current_planet,
-			settings.mining_distance,
-			world_network
+			network.settings.mining_distance,
+			network.world_network
 		)
 		if mined_cell != INVALID_MINED_CELL:
 			network.receive_block_destroyed.rpc(mined_cell)
