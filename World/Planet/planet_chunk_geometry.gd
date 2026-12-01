@@ -1,5 +1,7 @@
 extends RefCounted
 
+const PLANET_SHAPE = preload("res://World/Planet/planet_shape.gd")
+
 # Строит геометрию видимых секций чанка.
 # Функция потокобезопасна: использует только переданные снимки и параметры,
 # не обращается к Planet, SceneTree, физике или WorkerThreadPool.
@@ -22,58 +24,28 @@ static func build_visible_sections(
     var occupancy := PackedByteArray()
     occupancy.resize(snap_volume)
 
-    var has_deltas := not delta_snapshot.is_empty()
-
-    var half_size := float(planet_size) * 0.5
-    var radius_squared := planet_radius * planet_radius
-
     var chunk_origin := key * chunk_size
 
-    # Заполняем карту один раз.
+    # Сэмплируем ту же функцию занятости, что и Planet.is_solid().
+    # Worker получает неизменяемые параметры планеты и снимок разрушений.
     for z in range(-1, chunk_size + 1):
         var gz := chunk_origin.z + z
-        var dz := float(gz) + 0.5 - half_size
-        var dz_squared := dz * dz
 
         for y in range(-1, chunk_size + 1):
             var gy := chunk_origin.y + y
-            var dy := float(gy) + 0.5 - half_size
-            var dyz_squared := dy * dy + dz_squared
 
             for x in range(-1, chunk_size + 1):
                 var gx := chunk_origin.x + x
 
-                if (
-                    gx < 0 or gx >= planet_size
-                    or gy < 0 or gy >= planet_size
-                    or gz < 0 or gz >= planet_size
+                if not PLANET_SHAPE.is_solid(
+                    gx,
+                    gy,
+                    gz,
+                    planet_size,
+                    planet_radius,
+                    delta_snapshot
                 ):
                     continue
-
-                var dx := float(gx) + 0.5 - half_size
-
-                if dx * dx + dyz_squared > radius_squared:
-                    continue
-
-                # Проверяем разрушение блока.
-                if has_deltas:
-                    var section_id := Vector3i(
-                        gx >> 3,
-                        gy >> 3,
-                        gz >> 3
-                    )
-
-                    if delta_snapshot.has(section_id):
-                        var delta: PackedByteArray = delta_snapshot[section_id]
-
-                        var local_index: int = (
-                            ((gz & 7) << 6)
-                            | ((gy & 7) << 3)
-                            | (gx & 7)
-                        )
-
-                        if delta[local_index] != 0:
-                            continue
 
                 var index := (
                     (z + 1) * snap_area
