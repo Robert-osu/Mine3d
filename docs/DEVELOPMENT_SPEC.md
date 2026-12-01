@@ -296,3 +296,16 @@ Added an isolated Godot project under `tools/transvoxel_prototype/`:
 - The downloaded addon binaries are intentionally not committed; the local addon directory is Git-ignored and setup instructions are in the prototype README.
 
 This is only the first API/visual smoke-test harness. It has not yet been run in the user's local Godot 4.7.2 environment. It does not yet prove adjacent 8³ section seam correctness, worker-thread safety, Mine3d material compatibility, or acceptable conversion performance. Mine3d runtime code and its existing mesher remain unchanged.
+
+
+### Large-world movement smoke test — scale 1000
+
+The standalone prototype scene now uses Mine3d's large-world dimensions:
+
+- planet_scale = 1000, CHUNK_SIZE = 32, PLANET_SIZE = 32000, PLANET_RADIUS = 14000, and BLOCK_SIZE = 1.
+- Planet center (16000, 16000, 16000), matching the current Mine3d coordinate convention.
+- Third-person CharacterBody3D player with WASD, mouse camera, jump, and gravity toward the planet center.
+- A 512×256 low-frequency displaced sphere mesh is used as a distant visual backdrop; a SphereShape3D is used as a collision proxy.
+- F3 prints position, altitude, speed, and FPS.
+
+**Important:** this is only a large-coordinate/player-movement smoke test. It does not yet stream voxel chunks, run Transvoxel for the near field, test 8³ section seams, or test mesh collision. The spherical collision proxy is not an acceptable final terrain collision solution. The purpose is to check the 14,000-unit radius, 32,000-unit world coordinates, camera, gravity, and basic movement before adding streamed near-field terrain.
