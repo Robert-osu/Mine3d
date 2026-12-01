@@ -16,7 +16,7 @@ var connection_network: ConnectionNetwork
 var world_network: WorldNetwork
 var bot_manager: BotManager
 var mining_network
-var remote_replication: RemotePlayerReplication
+var remote_replication: Variant
 
 
 # Параметры движения.
