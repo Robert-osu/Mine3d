@@ -7,7 +7,9 @@ class_name RemotePlayerReplication
 const MAX_REMOTE_EXTRAPOLATION: float = 0.12
 const SERVER_TICK_DELTA: float = 1.0 / 60.0
 
-var network: Node
+const MOVEMENT_SIMULATOR_SCRIPT = preload("res://Network/Modules/MovementSimulator.gd")
+
+var network: Variant
 var remote_players: Dictionary = {}
 var remote_snapshots: Dictionary = {}
 
@@ -59,13 +61,13 @@ func _transport_tangent_heading(
 	var tangent_heading := heading.slide(source_up).normalized()
 
 	if tangent_heading.length_squared() < 0.0001:
-		tangent_heading = network.MOVEMENT_SIMULATOR_SCRIPT.get_tangent_fallback(source_up)
+		tangent_heading = MOVEMENT_SIMULATOR_SCRIPT.get_tangent_fallback(source_up)
 
 	var transport_rotation := Quaternion(source_up, target_up)
 	var transported := (transport_rotation * tangent_heading).slide(target_up).normalized()
 
 	if transported.length_squared() < 0.0001:
-		transported = network.MOVEMENT_SIMULATOR_SCRIPT.get_tangent_fallback(target_up)
+		transported = MOVEMENT_SIMULATOR_SCRIPT.get_tangent_fallback(target_up)
 
 	return transported
 
