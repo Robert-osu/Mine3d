@@ -250,3 +250,35 @@ This audit targets reuse of the ready-made C++ `VoxelMesherTransvoxel` as a visu
 **Key technical risk:** a signed-distance field derived from binary occupancy can smooth the boundary, but it does not automatically create rich geological detail. Noise/displacement must be deterministic in world coordinates and constrained so it does not introduce section seams, erase narrow features, or change the authoritative block topology. The prototype must compare a plain distance transform, controlled smoothing, and low-amplitude deterministic surface detail.
 
 **Decision gate:** no dependency is added to the main project and no existing mesher is replaced until the standalone prototype proves API/build compatibility, visual quality, seam correctness, safe async use, and acceptable measured cost.
+
+### Source audit findings — Voxel Tools v1.7x (2026-12-01)
+
+Inspected upstream tag `v1.7x` (GDExtension 1.7 release, published 2026-08-20; source tree commit `4b29b07817230bfc28a542b17e7d39a7ef5fcb91`):
+
+- License: MIT (`LICENSE.md`).
+- The release is explicitly named “Voxel Tools GDExtension 1.7 for Godot 4.5+” and provides a prebuilt `GodotVoxelExtension.zip`. The release notes warn that the GDExtension edition has not gone through much testing and may have bugs absent from module builds. Linux x86_64 is included in the extension build workflow. This is promising for the standard Godot distribution, but **Godot 4.7.2 compatibility is not yet runtime-verified**.
+- `VoxelMesher` exposes script API `build_mesh(voxel_buffer, materials, additional_data={})`; `VoxelMesherTransvoxel` is registered as a class. A `VoxelTerrain` node is not required for this manual meshing path.
+- `VoxelMesherTransvoxel::build()` reads `VoxelBuffer::CHANNEL_SDF`. The official smooth-terrain documentation explicitly states that binary 0/1 occupancy does not produce smooth curves; a signed distance gradient is required. SDF sign convention: negative inside matter, positive outside.
+- `VoxelBuffer` exposes `set_channel_depth`, `set_voxel_f`, and `DEPTH_32_BIT`; 32-bit SDF is available for a high-precision prototype. The default SDF channel depth is 16-bit, so the prototype must explicitly select 32-bit if that remains the chosen test configuration.
+- Transvoxel source constants are `MIN_PADDING = 1` (negative axes) and `MAX_PADDING = 2` (positive axes). Therefore an 8³ output region requires an 11³ input buffer (8 + 1 + 2), not Mine3d's current 10³ snapshot. The prototype must map the output region and buffer origin correctly and prove matching shared boundary samples.
+- Upstream `VoxelMesher::build()` is explicitly documented as callable from multiple threads and the Transvoxel implementation uses thread-local geometry caches. However, the script-facing `build_mesh()` wrapper also instantiates an `ArrayMesh` and calls Godot resource methods. **Thread safety of calling the script wrapper from Mine3d's WorkerThreadPool is not established.** Do not assume the wrapper is safe on worker threads. Test it separately; if necessary, use a small native adapter that invokes the thread-safe mesher build stage and transfers plain mesh arrays to the main thread for Godot resource creation.
+- The Transvoxel docs describe mesh generation, not a drop-in replacement for Mine3d's material pipeline. Smooth terrain UVs are not provided as conventional UVs; triplanar/procedural shading is the documented typical approach. Test Mine3d's existing terrain material appearance before designing a material migration.
+
+Upstream references inspected:
+- [v1.7x release](https://github.com/Zylann/godot_voxel/releases/tag/v1.7x)
+- [Transvoxel API](https://github.com/Zylann/godot_voxel/blob/v1.7x/doc/source/api/VoxelMesherTransvoxel.md)
+- [Base mesher API](https://github.com/Zylann/godot_voxel/blob/v1.7x/doc/source/api/VoxelMesher.md)
+- [Smooth terrain / SDF documentation](https://github.com/Zylann/godot_voxel/blob/v1.7x/doc/source/smooth_terrain.md)
+- [Transvoxel implementation](https://github.com/Zylann/godot_voxel/blob/v1.7x/meshers/transvoxel/voxel_mesher_transvoxel.cpp)
+- [Transvoxel padding constants](https://github.com/Zylann/godot_voxel/blob/v1.7x/meshers/transvoxel/transvoxel.h)
+- [VoxelBuffer API](https://github.com/Zylann/godot_voxel/blob/v1.7x/doc/source/api/VoxelBuffer.md)
+
+### Mine3d integration findings
+
+- Current `planet_section_manager.gd` creates a `SECTION_SNAPSHOT_SIZE = 10` buffer (8³ plus one voxel on each side). That is insufficient for Transvoxel v1.7x's asymmetric 1/2 padding. The smooth prototype must use its own correctly sized 11³ snapshot and must not silently change the existing blocky mesher's snapshot contract.
+- Current `planet_section_mesher.gd` receives a `PackedByteArray` occupancy snapshot and returns plain `PackedVector3Array` geometry data. Current worker flow therefore avoids creating Godot mesh resources inside the worker; preserve this separation unless thread-safety tests prove a safe alternative.
+- The current section snapshot generation is based on a binary occupancy field derived from planet geometry plus persistent destroyed-block deltas. This is sufficient as the source for a transient SDF conversion; no persistent SDF data is required.
+- The planet's current terrain material is a single `StandardMaterial3D`. A smooth Transvoxel mesh may need different shading/texture projection; this is a separate acceptance item, not an assumption that the current material will look correct.
+
+**Current audit decision:** Voxel Tools remains a viable candidate for the standalone prototype. The public API and SDF/padding requirements are now source-verified. Godot 4.7.2 runtime loading, direct-call threading, conversion cost, seam behavior, and visual quality remain unverified. No addon or runtime code has been added to Mine3d.
+
