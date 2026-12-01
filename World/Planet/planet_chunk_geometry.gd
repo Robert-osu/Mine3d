@@ -13,14 +13,14 @@ static func build_visible_sections(
     face_vertices: Array,
     face_normals: Array[Vector3]
 ) -> Dictionary:
-    const SNAP_SIZE := chunk_size + 2
-    const SNAP_AREA := SNAP_SIZE * SNAP_SIZE
-    const SNAP_VOLUME := SNAP_AREA * SNAP_SIZE
+    var snap_size: int = chunk_size + 2
+    var snap_area: int = snap_size * snap_size
+    var snap_volume: int = snap_area * snap_size
 
     # 1. Создаём компактную карту заполненности чанка.
     # Внешний слой нужен для проверки соседей на границах.
     var occupancy := PackedByteArray()
-    occupancy.resize(SNAP_VOLUME)
+    occupancy.resize(snap_volume)
 
     var has_deltas := not delta_snapshot.is_empty()
 
@@ -76,8 +76,8 @@ static func build_visible_sections(
                             continue
 
                 var index := (
-                    (z + 1) * SNAP_AREA
-                    + (y + 1) * SNAP_SIZE
+                    (z + 1) * snap_area
+                    + (y + 1) * snap_size
                     + (x + 1)
                 )
 
@@ -90,18 +90,18 @@ static func build_visible_sections(
     var neighbor_offsets: Array[int] = [
         1,
         -1,
-        SNAP_SIZE,
-        -SNAP_SIZE,
-        SNAP_AREA,
-        -SNAP_AREA
+        snap_size,
+        -snap_size,
+        snap_area,
+        -snap_area
     ]
 
     for z in range(chunk_size):
         for y in range(chunk_size):
             for x in range(chunk_size):
                 var center_index := (
-                    (z + 1) * SNAP_AREA
-                    + (y + 1) * SNAP_SIZE
+                    (z + 1) * snap_area
+                    + (y + 1) * snap_size
                     + (x + 1)
                 )
 
