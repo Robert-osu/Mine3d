@@ -87,9 +87,11 @@ const SECTION_GEOMETRY = preload("res://World/Planet/planet_section_geometry.gd"
 const CHUNK_GEOMETRY = preload("res://World/Planet/planet_chunk_geometry.gd")
 const COORDINATES = preload("res://World/Planet/planet_coordinates.gd")
 const PLANET_SHAPE = preload("res://World/Planet/planet_shape.gd")
+const GEOMETRY_CACHE_SCRIPT = preload("res://World/Planet/planet_geometry_cache.gd")
 
 var chunk_manager
 var section_manager
+var geometry_cache
 
 
 # Временные грани, появившиеся после разрушения блоков.
@@ -150,6 +152,9 @@ func _ensure_managers() -> void:
 
     if not is_instance_valid(section_manager):
         section_manager = PlanetSectionManager.new(self)
+
+    if not is_instance_valid(geometry_cache):
+        geometry_cache = GEOMETRY_CACHE_SCRIPT.new()
 
 
 func _ready() -> void:
@@ -280,13 +285,35 @@ func start_chunk_jobs() -> void:
         var chunk_data: Dictionary = chunks[key]
         chunk_data["request_id"] = request_id
 
-        # Снимок нужен только для первоначального сканирования загружаемого чанка.
+        # Один и тот же снимок используется для проверки кэша и генерации.
         var delta_snapshot := create_chunk_delta_snapshot(key)
+        var cache_signature: String = geometry_cache.make_signature(delta_snapshot)
+        var cached_sections: Dictionary = geometry_cache.load_chunk(
+            key,
+            cache_signature,
+            SIZE,
+            RADIUS
+        )
+
+        if not cached_sections.is_empty():
+            chunk_data["pending_section_data"] = cached_sections
+            chunk_data["pending_section_keys"] = cached_sections.keys()
+            chunk_data["section_build_cursor"] = 0
+            chunk_data["cache_signature"] = cache_signature
+            started += 1
+            continue
 
         active_chunk_requests[key] = request_id
 
         var task_id: int = WorkerThreadPool.add_task(
-            _build_visible_cells.bind(key, delta_snapshot, request_id, SIZE, RADIUS),
+            _build_visible_cells.bind(
+                key,
+                delta_snapshot,
+                request_id,
+                SIZE,
+                RADIUS,
+                cache_signature
+            ),
             false,
             "Build voxel chunk geometry"
         )
@@ -302,7 +329,8 @@ func _build_visible_cells(
     delta_snapshot: Dictionary,
     request_id: int,
     planet_size: int,
-    planet_radius: float
+    planet_radius: float,
+    cache_signature: String
 ) -> void:
     # В worker передаются только снимок данных и неизменяемые параметры.
     # Модуль геометрии не обращается к Planet или SceneTree.
@@ -323,6 +351,7 @@ func _build_visible_cells(
     completed_chunk_data[request_id] = {
         "key": key,
         "request_id": request_id,
+        "cache_signature": cache_signature,
         "section_build_data": section_build_data
     }
 
@@ -359,6 +388,16 @@ func apply_completed_chunk_data() -> void:
         return
 
     var section_build_data: Dictionary = result["section_build_data"]
+    var cache_signature: String = str(result["cache_signature"])
+
+    # Сохраняем чистый результат worker до установки Mesh/Collision в SceneTree.
+    geometry_cache.store_chunk(
+        key,
+        cache_signature,
+        section_build_data,
+        SIZE,
+        RADIUS
+    )
 
     chunk_data["pending_section_data"] = section_build_data
     chunk_data["pending_section_keys"] = section_build_data.keys()
@@ -978,6 +1017,8 @@ Waiting chunk results: %d
 
 Initial sections pending: %d
 Center chunk: %s
+
+Geometry cache: %d hits / %d misses / %d writes / %d read errors
 """ % [
         chunks.size(),
         generated_chunks,
@@ -989,8 +1030,15 @@ Center chunk: %s
         waiting_chunk_results,
 
         pending_initial_sections,
-        str(chunk_manager.last_center_chunk)
+        str(chunk_manager.last_center_chunk),
+
+        cache_stats["hits"],
+        cache_stats["misses"],
+        cache_stats["writes"],
+        cache_stats["read_errors"]
     ]
+
+    var cache_stats: Dictionary = geometry_cache.get_debug_stats()
 
     var section_text := """
 Section queue: %d
