@@ -221,7 +221,7 @@ No scheduler or terrain code has been changed as part of this audit.
 
 **Confirmed behavior:** mining remains block-based; only the rendered surface is smoothed in this first experiment. Existing block storage, persistent deltas, server authority, network protocol, and custom collision remain unchanged.
 
-**Next action:** run the updated standalone harness in `tools/transvoxel_prototype/` with the official v1.7x GDExtension on Godot 4.7.2. The user has confirmed that the analytic fixtures and adjacent-section shared-input/boundary-vertex checks pass. The harness now also compares the bounded nearest-opposite baseline with a separable squared EDT on the same synthetic 24³ occupancy volume, using the same radius-3 clamp and half-cell offset. Review the user's actual timing and deviation output before choosing either converter. If EDT is faster and deviation is within tolerance, extend the comparison to the remaining topology fixtures (corners, narrow tunnel, caves/overhangs, mined cell) and a larger volume; otherwise profile/optimize the baseline or evaluate distance-to-exposed-face. Then feed captured Mine3d occupancy into the harness. Do not integrate into Mine3d runtime until geometric seam tests and representative performance comparisons pass.
+**Next action:** run the expanded standalone harness on the user's Godot 4.7.2 environment. The first measured comparison (24³ irregular sphere) reported bounded=1774.066 ms, EDT=72.959 ms (24.32× faster), and zero maximum/mean deviation. Analytic fixtures and adjacent-section input/mesh-boundary checks also passed. The harness has now been expanded to compare plane, convex/concave corners, one-cell wall, narrow tunnel, cave/overhang, mined-cell, and irregular-sphere fields at 16³, plus a 32³ sphere scaling case. Review those results before treating EDT as the chosen converter. If equivalence holds, next measure realistic 11³ Transvoxel mesher input plus the required SDF source halo, and add captured Mine3d occupancy input. Also profile allocation/memory costs. Do not integrate into Mine3d runtime until topology, halo/seam, and representative performance checks pass.
 
 ## 10. Open decisions
 
@@ -376,3 +376,20 @@ The added checks:
 - Call Transvoxel on both section buffers and report vertex counts.
 
 **Interpretation:** identical overlapping SDF samples are a necessary condition for deterministic section boundaries, but they do not prove that the generated meshes are crack-free. Actual boundary-vertex comparison, captured Mine3d occupancy input, EDT-vs-baseline benchmarking, and local Godot 4.7.2 execution remain outstanding. No Mine3d runtime code was changed.
+
+
+### EDT benchmark result and expanded topology validation (2026-12-01)
+
+The user ran the initial EDT comparison on Godot 4.7.2 and reported:
+
+- Input: synthetic irregular sphere, 24³ (13,824 samples), radius 3.
+- Bounded nearest-opposite baseline: 1,774.066 ms.
+- Separable squared EDT: 72.959 ms.
+- Measured speedup: 24.32×.
+- Maximum and mean SDF deviation: both 0.000000; outputs were identical.
+- Plane, isolated-cell, and one-cell-wall analytic fixtures passed.
+- Adjacent 8³ section buffers had 363 shared input samples with zero mismatches; generated boundary seam vertices matched 4/4 in both directions.
+
+This is strong evidence that the separable EDT is the preferred candidate over the current brute-force baseline for further prototype testing. It is not yet a production decision: the initial result covers one synthetic field and does not measure allocations, memory, real section halos, or captured Mine3d terrain.
+
+The startup benchmark has been expanded to compare both converters on 16³ fixtures for a plane, convex corner, concave corner, one-cell wall, narrow tunnel, cave/overhang, mined cell, and irregular sphere, plus a 32³ irregular-sphere scaling case. Both methods use the same radius-3 cutoff and half-cell offset. Review all user-run timings and deviations before proceeding to captured Mine3d occupancy and realistic section-halo measurements. No runtime terrain code has been changed.
