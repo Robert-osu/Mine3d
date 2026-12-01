@@ -134,12 +134,39 @@ Reference repositories and intended use:
 
 - `FrostyyTiger/Kubik`: study and potentially reuse/adapt proven patterns for streaming, worker pipelines, data/mesher separation, host-authoritative mutation, probes, and performance tests. It is not a ready-made block-destruction system.
 - `lmf-git/StreamlinedPlanetaryTerrainGodot`: investigate its planetary streaming, octree, Rust worker pool, meshing, edits, and multiplayer integration. Validate project maturity, licensing, and compatibility before considering code reuse; its terrain representation may not fit our cubic blocks.
-- `Zylann/solar_system_demo`: reference for spherical voxel planets, persistent edits, caves, and large-scale/origin-shift techniques. Its Voxel Tools dependency requires a custom Godot build.
+- `Zylann/godot_voxel` (Voxel Tools): first-class candidate for an isolated streaming/meshing prototype. It provides editable blocky voxel terrain, threaded generation, chunk paging, and collision support under MIT. Its GDExtension distribution supports official Godot builds, but the maintainer warns that the extension edition has had less testing than the module edition. It does not provide Mine3d's server-authoritative multiplayer or planet-centred custom movement; blocky mesh granularity (16/32) also differs from Mine3d's 8³ sections. Do not adopt without measuring edit/remesh cost and validating spherical generation + delta persistence.
+- `Zylann/solar_system_demo`: reference for spherical voxel planets, persistent edits, caves, and large-scale/origin-shift techniques. It is built on Voxel Tools and is useful as a planet-generation example.
 - `christinoleo/voxel-addon`: reference for separating a Rust core from Godot GDExtension bindings and parallel processing. Its smooth SDF terrain is not a drop-in replacement for our block terrain.
 
 These are candidates to investigate, not pre-approved dependencies. Record the decision and evidence for each adopted or rejected component.
 
-## 7. Working rules
+## 7. Stage 1 audit — initial findings (2026-12-01)
+
+### Mine3d current behavior
+
+- `planet_chunk_manager.gd` maintains a unique chunk queue and chooses the nearest item by scanning the full queue. The cached priority is squared distance to the current chunk centres; there is no movement-direction/velocity bias or predictive prefetch.
+- The chunk worker limit and section worker limit are configured separately (`max_parallel_chunks` and `max_parallel_section_jobs`), so the total number of active terrain jobs is not governed by one shared budget.
+- Chunk generation and section meshing are separate stages. A chunk is marked `generated` only after all its initial section results have been applied on the main thread.
+- Chunk work is protected by request IDs and section work by request IDs plus per-section versions. Results for unloaded chunks or superseded section versions are discarded.
+- `is_chunk_ready_at()` currently means the chunk's initial visual sections have finished applying. The custom `VoxelCollision` path queries `Planet.is_solid()` and the persistent block-delta store directly rather than depending on a generated physics mesh; do not conflate this with mesh readiness. `has_collision_at()` is a stricter helper that also checks chunk generation and visible-solid status.
+- The existing scheduler and worker pipeline are Mine3d-specific rather than a standalone reusable queue library. Keep them as the baseline for A/B tests.
+
+### External candidates
+
+- **Voxel Tools (`Zylann/godot_voxel`) — strongest off-the-shelf candidate to prototype.** MIT-licensed, mature C++ voxel terrain system with blocky meshing, editable voxels, background generation, streaming, and collision support. A GDExtension package exists for official Godot 4.5+ builds, so a custom engine build is not mandatory; however, its maintainer explicitly says the GDExtension edition has received less testing than the module edition. It offers a ready-made terrain pipeline, but its standard mesh-block granularity is 16 or 32 voxels, not Mine3d's 8³ sections. It also does not replace Mine3d's server-authoritative networking or custom spherical-gravity collision. Prototype only; do not replace current code yet.
+- **Kubik — strongest source-code reference for scheduler design, not a drop-in scheduler.** MIT-licensed and actively developed, with a substantial tested codebase and Godot 4.7.2 support. Useful patterns include a shared in-flight cap, nearest-first queue with optional movement-heading bias, separate visual/collision readiness, collision work queue with urgent-near handling and a frame-time budget, bounded per-frame installation, explicit loaded/in-flight/queued sets, and performance/regression probes. Its world scheduler is deeply coupled to a 2D heightmap/column world, so only small independent patterns should be adapted. The repository's current game does not provide a ready-made block destruction/placement system.
+- **StreamlinedPlanetaryTerrainGodot — reject for code reuse at this time.** It is conceptually close (planetary streaming, Rust worker pool, multiplayer, edits), but the inspected repository has a single initial commit dated 2026-06-12, no declared repository license, and uses an octree/SDF/Transvoxel terrain model rather than Mine3d's cubic block model. Treat it as research material only unless its maturity and licensing change.
+
+### Initial recommendation
+
+1. Keep Mine3d's current implementation unchanged as the baseline.
+2. Run a small Voxel Tools GDExtension spike against the same spherical block-generation workload. Measure load latency, mining/remesh latency, memory, collision correctness, and platform/build friction. Preserve the existing authoritative delta store and network protocol in the prototype.
+3. In parallel, use Kubik as the source for narrowly scoped scheduler improvements only if profiling shows a measurable gap. Do not port its full world manager.
+4. Do not import StreamlinedPlanetaryTerrainGodot source code without an explicit compatible license and stronger maintenance evidence.
+
+No scheduler or terrain code has been changed as part of this audit.
+
+## 8. Working rules
 
 1. Inspect the active branch and relevant callers before editing.
 2. Make small, focused changes; avoid unrelated cleanup.
@@ -151,15 +178,15 @@ These are candidates to investigate, not pre-approved dependencies. Record the d
 8. If a regression appears, stop the roadmap and fix it before proceeding.
 9. Update this specification when a decision changes the roadmap or a confirmed architecture fact.
 
-## 8. Current task
+## 9. Current task
 
 **Active stage:** Stage 1 — Chunk Scheduler.
 
-**First action:** compare the relevant external implementations (especially Kubik and StreamlinedPlanetaryTerrainGodot) with our current `World/Planet/planet_chunk_manager.gd`, `World/Planet/planet_section_manager.gd`, and `World/Planet/planet.gd`. Trace scheduling, queue priorities, worker limits, stale-result checks, collision readiness, licenses, and integration costs. Recommend the strongest reusable option before writing replacement code.
+**Audit completed:** see § 7. Voxel Tools is the strongest off-the-shelf candidate for a controlled prototype; Kubik is the strongest source-code reference for scheduler patterns. No replacement is approved yet.
 
-**No implementation changes are implied by this specification alone.** The audit should establish the actual current behavior first.
+**Next action:** create an isolated Voxel Tools GDExtension spike (Godot 4.7.2 standard build), verify a spherical blocky generator and edit path, then benchmark against the current Mine3d baseline before deciding whether to adopt any part of it.
 
-## 9. Open decisions
+## 10. Open decisions
 
 Record answers here when confirmed by the project owner:
 
