@@ -45,8 +45,8 @@ static func _test_adjacent_sections(mesher: Object) -> void:
 	var minimum_padding := int(mesher.call("get_minimum_padding"))
 	var maximum_padding := int(mesher.call("get_maximum_padding"))
 	var buffer_size := SECTION_SIZE + minimum_padding + maximum_padding
-	var left_origin := Vector3i(8, 16, 16)
-	var right_origin := Vector3i(16, 16, 16)
+	var left_origin := Vector3i(8, 15, 15)
+	var right_origin := Vector3i(16, 15, 15)
 	var left_buffer := _build_section_buffer(left_origin, minimum_padding, buffer_size)
 	var right_buffer := _build_section_buffer(right_origin, minimum_padding, buffer_size)
 
