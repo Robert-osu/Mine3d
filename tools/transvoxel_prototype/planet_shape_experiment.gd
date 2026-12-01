@@ -11,10 +11,10 @@ const BROAD_DOMAIN := 2.8
 const MEDIUM_DOMAIN := 14.0
 const FINE_DOMAIN := 48.0
 
-const BROAD_AMPLITUDE := 0.14
-const MEDIUM_AMPLITUDE := 0.035
-const RIDGE_AMPLITUDE := 0.045
-const FINE_AMPLITUDE := 0.012
+const BROAD_AMPLITUDE := 0.08
+const MEDIUM_AMPLITUDE := 0.025
+const RIDGE_AMPLITUDE := 0.025
+const FINE_AMPLITUDE := 0.008
 
 
 static func create_noise_fields(seed: int = SHAPE_SEED) -> Dictionary:
