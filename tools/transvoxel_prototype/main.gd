@@ -213,17 +213,29 @@ func _rebuild_captured_patch() -> void:
 				float(tile_z * _captured_section_size)
 			)
 			for surface_index in range(section_mesh.get_surface_count()):
-				var arrays: Array = section_mesh.surface_get_arrays(surface_index)
+				var source_arrays: Array = section_mesh.surface_get_arrays(surface_index)
+				var arrays: Array = []
+				arrays.resize(Mesh.ARRAY_MAX)
+				# Copy only standard mesh attributes. VoxelMesherTransvoxel may expose
+				# custom channels with format metadata that cannot be inferred when
+				# rebuilding a combined ArrayMesh through add_surface_from_arrays().
+				for array_index in [
+					Mesh.ARRAY_VERTEX,
+					Mesh.ARRAY_NORMAL,
+					Mesh.ARRAY_TANGENT,
+					Mesh.ARRAY_COLOR,
+					Mesh.ARRAY_TEX_UV,
+					Mesh.ARRAY_TEX_UV2,
+					Mesh.ARRAY_BONES,
+					Mesh.ARRAY_WEIGHTS,
+					Mesh.ARRAY_INDEX
+				]:
+					arrays[array_index] = source_arrays[array_index]
+
 				var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 				for vertex_index in range(vertices.size()):
 					vertices[vertex_index] += offset
 				arrays[Mesh.ARRAY_VERTEX] = vertices
-				# ArrayMesh requires custom attribute slots to be PackedByteArray,
-				# even when the mesher exposes them using another packed type.
-				# This prototype does not consume custom vertex channels.
-				for custom_index in range(Mesh.ARRAY_CUSTOM0, Mesh.ARRAY_CUSTOM3 + 1):
-					if typeof(arrays[custom_index]) != TYPE_PACKED_BYTE_ARRAY:
-						arrays[custom_index] = PackedByteArray()
 				combined_mesh.add_surface_from_arrays(
 					section_mesh.surface_get_primitive_type(surface_index), arrays
 				)
