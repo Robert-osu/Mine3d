@@ -88,17 +88,16 @@ static func build_visible_sections(
                     z / section_size
                 )
 
-                var section_data: Dictionary
-
-                if section_build_data.has(section_key):
-                    section_data = section_build_data[section_key]
-                else:
-                    section_data = {
+                # Не создаём запись для секции, если в ней нет ни одной
+                # открытой грани. Иначе внутренние сплошные секции занимают
+                # бюджет установки, хотя для них не нужен ни Mesh, ни Collision.
+                var section_data: Dictionary = section_build_data.get(
+                    section_key,
+                    {
                         "vertices": PackedVector3Array(),
                         "normals": PackedVector3Array()
                     }
-                    section_build_data[section_key] = section_data
-
+                )
                 var vertices: PackedVector3Array = section_data["vertices"]
                 var normals: PackedVector3Array = section_data["normals"]
 
@@ -107,6 +106,7 @@ static func build_visible_sections(
                     y % section_size,
                     z % section_size
                 )
+                var has_visible_face := false
 
                 # Добавляем только открытые грани.
                 for face_index in range(6):
@@ -117,6 +117,7 @@ static func build_visible_sections(
                     if occupancy[neighbor_index] != 0:
                         continue
 
+                    has_visible_face = true
                     var face: Array = face_vertices[face_index]
 
                     var a: Vector3 = block_origin + face[0]
@@ -132,7 +133,9 @@ static func build_visible_sections(
                     for i in range(6):
                         normals.append(face_normals[face_index])
 
-                section_data["vertices"] = vertices
-                section_data["normals"] = normals
+                if has_visible_face:
+                    section_data["vertices"] = vertices
+                    section_data["normals"] = normals
+                    section_build_data[section_key] = section_data
 
     return section_build_data
