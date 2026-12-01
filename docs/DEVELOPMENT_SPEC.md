@@ -607,3 +607,14 @@ The shape algorithm version remains unchanged because the cached path is intende
 The section pipeline now prioritizes queued rebuilds by the nearest active streaming center and sorts initial section installation within a chunk by distance to the active source. Completed worker results are retained in the result queue and installed at most two per frame, rather than draining every result in one frame. This caps one source of main-thread spikes while preserving completed work for subsequent frames.
 
 Runtime debug statistics now include the number of section installs in the last frame and cumulative main-thread geometry installation time. Collision creation is still part of the existing section installation operation at this checkpoint; the separate collision queue, collision-readiness gate, and view-direction weighting remain follow-up work. Do not treat this checkpoint as completion of the full visual/collision split.
+
+
+### Initial chunk mesh: omit invisible sections (2026-12-01)
+
+The initial chunk mesher now creates section output records only when at least one exposed voxel face exists in that section. Previously it created an entry as soon as it encountered any solid voxel, so fully solid interior sections were returned with empty vertex/normal arrays. Those empty sections still consumed the main-thread `sections_per_frame` installation budget and delayed the chunk's `generated` state even though they had no renderable mesh or collision to install.
+
+The new path checks for an exposed face first, then loads/creates that section's geometry buffers. This preserves the exact occupancy and face-generation rules while removing empty interior sections from the initial installation queue. A chunk with no exposed faces produces an empty section dictionary and can become generated without spending section-install budget.
+
+This optimization applies only to initial chunk generation. It does not alter section rebuild behavior after mining, temporary boundary faces, collision generation for visible faces, or the canonical terrain shape.
+
+**Validation required on Godot 4.7.2:** compare a fresh surface load before/after; verify the visible terrain and collision are unchanged, the number of pending initial sections drops substantially, empty interior chunks become generated without mesh installation, and mining at chunk/section boundaries still exposes neighboring faces. Record generated chunks and pending initial sections over the first 10 seconds. No local runtime result is claimed by this commit.
