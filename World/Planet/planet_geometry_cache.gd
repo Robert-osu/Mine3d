@@ -133,6 +133,10 @@ func store_chunk(
     planet_size: int,
     planet_radius: float
 ) -> bool:
+    # Empty chunks have no mesh payload worth caching.
+    if sections.is_empty():
+        return false
+
     var directory := _get_cache_directory(planet_size, planet_radius)
     var absolute_directory := ProjectSettings.globalize_path(directory)
 
