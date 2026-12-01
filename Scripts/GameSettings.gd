@@ -84,7 +84,7 @@ class_name GameSettings
 # ============================================================
 
 @export_group("Network")
-@export var port: int = 7777
+@export var port: int = 7778
 @export var max_clients: int = 100
 @export var snapshot_interval: int = 3
 
