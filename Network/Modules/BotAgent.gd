@@ -21,6 +21,9 @@ var action_target_cell: Vector3i = Vector3i(-1, -1, -1)
 var search_active: bool = false
 var search_complete: bool = false
 var search_cursor: int = 0
+var search_x_offset: int = 0
+var search_y_offset: int = 0
+var search_z_offset: int = 0
 var search_center_cell: Vector3i = Vector3i.ZERO
 var search_local_position: Vector3 = Vector3.ZERO
 var search_radius: int = 0
@@ -127,6 +130,9 @@ func _start_block_search(current_planet: Planet) -> void:
 	search_nearest_distance_squared = search_max_distance_squared
 	search_nearest_cell = Vector3i(-1, -1, -1)
 	search_cursor = 0
+	search_x_offset = 0
+	search_y_offset = 0
+	search_z_offset = 0
 	search_active = true
 
 
@@ -146,9 +152,17 @@ func _process_block_search(current_planet: Planet, search_budget: int) -> int:
 		search_cursor += 1
 		processed += 1
 
-		var x_offset: int = posmod(cursor, side)
-		var y_offset: int = posmod(floori(float(cursor) / float(side)), side)
-		var z_offset: int = floori(float(cursor) / float(side * side))
+		var x_offset: int = search_x_offset
+		var y_offset: int = search_y_offset
+		var z_offset: int = search_z_offset
+
+		search_x_offset += 1
+		if search_x_offset >= side:
+			search_x_offset = 0
+			search_y_offset += 1
+			if search_y_offset >= side:
+				search_y_offset = 0
+				search_z_offset += 1
 
 		var cell := Vector3i(
 			center.x + x_offset - search_radius,
