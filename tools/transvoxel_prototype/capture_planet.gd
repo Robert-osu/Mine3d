@@ -92,9 +92,9 @@ func _capture_planet_patch() -> void:
 		PATCH_SECTIONS_Z * section_size
 	)
 	var source_dimensions := Vector3i(
-		patch_size.x + minimum_padding + maximum_padding + SDF_RADIUS * 2 + 1,
-		patch_size.y + minimum_padding + maximum_padding + SDF_RADIUS * 2 + 1,
-		patch_size.z + minimum_padding + maximum_padding + SDF_RADIUS * 2 + 1
+		patch_size.x + minimum_padding + maximum_padding + SDF_RADIUS * 2,
+		patch_size.y + minimum_padding + maximum_padding + SDF_RADIUS * 2,
+		patch_size.z + minimum_padding + maximum_padding + SDF_RADIUS * 2
 	)
 	var occupancy := PackedByteArray()
 	occupancy.resize(source_dimensions.x * source_dimensions.y * source_dimensions.z)
