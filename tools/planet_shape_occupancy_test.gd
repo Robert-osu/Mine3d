@@ -11,7 +11,7 @@ func _run() -> void:
 	rng.seed = 73421
 
 	for planet_size in [32, 160, 32000]:
-		var scale: int = planet_size / 32
+		var scale: int = planet_size >> 5
 		var radius: float = 14.0 * scale
 		var deltas: Dictionary = _make_test_deltas(planet_size)
 
@@ -100,9 +100,9 @@ func _legacy_sphere_occupancy(
 func _make_test_deltas(planet_size: int) -> Dictionary:
 	var deltas: Dictionary = {}
 	var center := Vector3i(
-		planet_size / 2,
-		planet_size / 2,
-		planet_size / 2
+		planet_size >> 1,
+		planet_size >> 1,
+		planet_size >> 1
 	)
 	var cells: Array[Vector3i] = [
 		center,
@@ -130,5 +130,6 @@ func _make_test_deltas(planet_size: int) -> Dictionary:
 			| (cell.x & 7)
 		)
 		section_delta[local_index] = 1
+		deltas[section_key] = section_delta
 
 	return deltas
