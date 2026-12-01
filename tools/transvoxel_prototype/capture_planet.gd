@@ -20,12 +20,12 @@ func _capture_planet_section() -> void:
 
 	root.add_child(packed_scene.instantiate())
 
-	var planet: Node = null
+	var planet: Planet = null
 	for frame in range(120):
 		await process_frame
 		var planets := get_nodes_in_group("planet")
 		if not planets.is_empty():
-			planet = planets[0]
+			planet = planets[0] as Planet
 			break
 
 	if planet == null:
