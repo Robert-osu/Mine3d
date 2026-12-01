@@ -107,3 +107,60 @@ static func add_snapshot_chunk(
 		"completed": true,
 		"states": complete_states
 	}
+
+# Rebuilds the predicted local state from the authoritative server state,
+# replaying every input that has not yet been acknowledged.
+static func reconcile_local_state(
+	current_planet: Planet,
+	pending_inputs: Array[Dictionary],
+	server_position: Vector3,
+	server_velocity: Vector3,
+	server_heading: Vector3,
+	acknowledged_input: int,
+	acknowledged_buttons: int,
+	server_grounded: bool,
+	settings: GameSettings,
+	movement_simulator_script: Script
+) -> Dictionary:
+
+	var remaining_inputs: Array[Dictionary] = []
+	for frame in pending_inputs:
+		if int(frame["sequence"]) > acknowledged_input:
+			remaining_inputs.append(frame)
+
+	var corrected_position := server_position
+	var corrected_velocity := server_velocity
+	var corrected_heading := server_heading
+	var corrected_grounded := server_grounded
+	var previous_buttons := acknowledged_buttons
+
+	# Replay every unacknowledged frame; do not truncate a large backlog.
+	for replay_index in range(remaining_inputs.size()):
+		var frame: Dictionary = remaining_inputs[replay_index]
+		var result: Dictionary = movement_simulator_script.simulate(
+			current_planet,
+			corrected_position,
+			corrected_velocity,
+			frame["move_input"],
+			frame["look_direction"],
+			int(frame["buttons"]),
+			previous_buttons,
+			float(frame["delta"]),
+			settings
+		)
+
+		corrected_position = result["position"]
+		corrected_velocity = result["velocity"]
+		corrected_heading = result["heading"]
+		corrected_grounded = result["grounded"]
+		previous_buttons = int(frame["buttons"])
+
+	return {
+		"pending_inputs": remaining_inputs,
+		"position": corrected_position,
+		"velocity": corrected_velocity,
+		"heading": corrected_heading,
+		"grounded": corrected_grounded,
+		"previous_buttons": previous_buttons
+	}
+
