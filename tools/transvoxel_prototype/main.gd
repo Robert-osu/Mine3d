@@ -131,8 +131,11 @@ func _create_view() -> void:
 	_camera = Camera3D.new()
 	_camera.name = "Camera3D"
 	var target := (
-		Vector3(4.0, float(_captured_patch_sections * _captured_section_size) * 0.5,
-			float(_captured_patch_sections * _captured_section_size) * 0.5)
+		Vector3(
+			float(_captured_patch_sections_x * _captured_section_size) * 0.5,
+			float(_captured_patch_sections_y * _captured_section_size) * 0.5,
+			float(_captured_patch_sections_z * _captured_section_size) * 0.5
+		)
 		if _captured_mode else GRID_CENTER
 	)
 	var camera_offset := Vector3(78.0, 54.0, 78.0) if _captured_mode else Vector3(22.0, 17.0, 26.0)
@@ -256,10 +259,11 @@ func _rebuild_captured_patch() -> void:
 		push_error("Transvoxel returned an empty captured patch.")
 		return
 
-	print("Captured patch mesh | sections=%d | empty=%d | size=%dx%d blocks | SDF=%.2f ms | Transvoxel=%.2f ms | vertices=%d | triangles=%d" % [
+	print("Captured patch mesh | sections=%d | empty=%d | size=%dx%dx%d blocks | SDF=%.2f ms | Transvoxel=%.2f ms | vertices=%d | triangles=%d" % [
 		_captured_patch_sections_x * _captured_patch_sections_y * _captured_patch_sections_z, empty_sections,
 		_captured_patch_sections_x * _captured_section_size,
 		_captured_patch_sections_y * _captured_section_size,
+		_captured_patch_sections_z * _captured_section_size,
 		float(sdf_usec) / 1000.0, float(meshing_usec) / 1000.0,
 		total_vertices, total_triangles
 	])
