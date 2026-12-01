@@ -1,4 +1,5 @@
 extends RefCounted
+class_name PlanetSectionManager
 
 # Управляет очередью фоновой перестройки секций и результатами WorkerThreadPool.
 # Создание Mesh/Collision и изменение SceneTree остаются в Planet на главном потоке.
