@@ -78,7 +78,6 @@ var planet: Planet
 const SERVER_TICK_DELTA: float = 1.0 / 60.0
 const MAX_SNAPSHOT_CHUNK_BYTES: int = 900
 const MAX_SNAPSHOT_CHUNKS: int = 128
-const INPUT_TIMEOUT_TICKS: int = 30
 const MAX_SERVER_INPUT_QUEUE: int = 12
 const MAX_INPUT_SEQUENCE_GAP: int = 120
 const INPUT_RATE_WINDOW_TICKS: int = 60
