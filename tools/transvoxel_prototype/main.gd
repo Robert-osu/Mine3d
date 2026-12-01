@@ -1,6 +1,7 @@
 extends Node3D
 
 const EXTENSION_PATH := "res://addons/zylann.voxel/voxel.gdextension"
+const SECTION_SDF_TEST := preload("res://section_sdf_test.gd")
 
 const GRID_SIZE := 24
 const GRID_CENTER := Vector3(12.0, 12.0, 12.0)
@@ -46,7 +47,7 @@ func _ready() -> void:
     print("Transvoxel padding: minimum=%d maximum=%d" % [min_padding, max_padding])
 
     _rebuild_mesh()
-    SectionSdfTest.run(_mesher)
+    SECTION_SDF_TEST.run(_mesher)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
