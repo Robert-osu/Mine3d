@@ -44,6 +44,7 @@ func _ready() -> void:
 
     if planet == null:
         push_error("Assign Planet in Player Inspector!")
+        deactivate_after_disconnect()
         return
 
     # Клиент ждёт подтверждения подключения и настройки мира.
@@ -53,6 +54,7 @@ func _ready() -> void:
         while not Network.connection_network.connected:
             if not multiplayer.has_multiplayer_peer():
                 push_error("Player initialization aborted: multiplayer peer is unavailable.")
+                deactivate_after_disconnect()
                 return
 
             if (
@@ -60,6 +62,7 @@ func _ready() -> void:
                 == MultiplayerPeer.CONNECTION_DISCONNECTED
             ):
                 push_error("Player initialization aborted: connection to server was lost.")
+                deactivate_after_disconnect()
                 return
 
             if Time.get_ticks_msec() - connection_wait_started >= CONNECTION_TIMEOUT_MSEC:
@@ -67,6 +70,7 @@ func _ready() -> void:
                     "Player initialization timed out while waiting for server connection "
                     + "and world synchronization."
                 )
+                deactivate_after_disconnect()
                 return
 
             await get_tree().process_frame
@@ -102,6 +106,7 @@ func _ready() -> void:
                 or not Network.connection_network.connected
             ):
                 push_warning("Player spawn aborted because the server connection was lost.")
+                deactivate_after_disconnect()
                 return
 
         if Time.get_ticks_msec() - spawn_wait_started >= SPAWN_TIMEOUT_MSEC:
@@ -111,9 +116,21 @@ func _ready() -> void:
                 " | Position: ",
                 spawn_position
             )
+            deactivate_after_disconnect()
             return
 
         await get_tree().process_frame
+
+    # Точка появления могла стать доступной одновременно с разрывом связи.
+    if not multiplayer.is_server():
+        if (
+            not multiplayer.has_multiplayer_peer()
+            or multiplayer.multiplayer_peer.get_connection_status()
+                != MultiplayerPeer.CONNECTION_CONNECTED
+            or not Network.connection_network.connected
+        ):
+            deactivate_after_disconnect()
+            return
 
     spawn_ready = true
 
@@ -150,7 +167,9 @@ func _notification(what: int) -> void:
 func deactivate_after_disconnect() -> void:
     spawn_ready = false
     pending_mining_requests = 0
+    set_physics_process(false)
     set_process_unhandled_input(false)
+    Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func apply_reconciliation_correction(old_position: Vector3) -> void:
     var world_offset := old_position - global_position
