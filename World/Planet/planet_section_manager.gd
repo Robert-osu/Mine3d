@@ -339,40 +339,23 @@ func create_section_snapshot(
 
     var origin: Vector3i = planet.get_section_origin(chunk_key, section_key)
     var size: int = planet.SIZE
-    var radius_twice: int = roundi(planet.RADIUS * 2.0)
-    var radius_squared: int = radius_twice * radius_twice
 
     for z in range(-1, planet.SECTION_SIZE + 1):
         var gz: int = origin.z + z
-        if gz < 0 or gz >= size:
-            continue
-
-        var dz: int = gz * 2 + 1 - size
-        var dz_squared: int = dz * dz
-        var z_index: int = (z + 1) * SECTION_SNAPSHOT_SIZE * SECTION_SNAPSHOT_SIZE
 
         for y in range(-1, planet.SECTION_SIZE + 1):
             var gy: int = origin.y + y
-            if gy < 0 or gy >= size:
-                continue
-
-            var dy: int = gy * 2 + 1 - size
-            var dyz_squared: int = dy * dy + dz_squared
-            var row_index: int = z_index + (y + 1) * SECTION_SNAPSHOT_SIZE
 
             for x in range(-1, planet.SECTION_SIZE + 1):
                 var gx: int = origin.x + x
-                if gx < 0 or gx >= size:
+
+                if not planet.is_solid(gx, gy, gz):
                     continue
 
-                var dx: int = gx * 2 + 1 - size
-
-                if dx * dx + dyz_squared > radius_squared:
-                    continue
-
-                if planet.block_store.is_destroyed_at(gx, gy, gz):
-                    continue
-
+                var row_index: int = (
+                    (z + 1) * SECTION_SNAPSHOT_SIZE * SECTION_SNAPSHOT_SIZE
+                    + (y + 1) * SECTION_SNAPSHOT_SIZE
+                )
                 snapshot[row_index + x + 1] = 1
 
     return snapshot
