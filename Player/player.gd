@@ -93,6 +93,17 @@ func _ready() -> void:
     const SPAWN_TIMEOUT_MSEC: int = 15000
 
     while not planet.has_collision_at(surface_point):
+        # Не завершаем появление персонажа после потери соединения.
+        if not multiplayer.is_server():
+            if (
+                not multiplayer.has_multiplayer_peer()
+                or multiplayer.multiplayer_peer.get_connection_status()
+                    != MultiplayerPeer.CONNECTION_CONNECTED
+                or not Network.connection_network.connected
+            ):
+                push_warning("Player spawn aborted because the server connection was lost.")
+                return
+
         if Time.get_ticks_msec() - spawn_wait_started >= SPAWN_TIMEOUT_MSEC:
             push_error(
                 "Player spawn timed out. Spawn slot: ",
@@ -128,8 +139,18 @@ func _ready() -> void:
     create_flashlight()
 
 func _notification(what: int) -> void:
-    if what == NOTIFICATION_APPLICATION_FOCUS_IN and not is_remote:
+    if (
+        what == NOTIFICATION_APPLICATION_FOCUS_IN
+        and not is_remote
+        and spawn_ready
+    ):
         Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func deactivate_after_disconnect() -> void:
+    spawn_ready = false
+    pending_mining_requests = 0
+    set_process_unhandled_input(false)
 
 func apply_reconciliation_correction(old_position: Vector3) -> void:
     var world_offset := old_position - global_position
