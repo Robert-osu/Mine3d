@@ -88,25 +88,19 @@ static func build_visible_sections(
                     z / section_size
                 )
 
-                # Не создаём запись для секции, если в ней нет ни одной
-                # открытой грани. Иначе внутренние сплошные секции занимают
-                # бюджет установки, хотя для них не нужен ни Mesh, ни Collision.
-                var section_data: Dictionary = section_build_data.get(
-                    section_key,
-                    {
-                        "vertices": PackedVector3Array(),
-                        "normals": PackedVector3Array()
-                    }
-                )
-                var vertices: PackedVector3Array = section_data["vertices"]
-                var normals: PackedVector3Array = section_data["normals"]
+                # Не создаём запись для секции, пока не найдена хотя бы
+                # одна открытая грань. Сплошные внутренние секции не должны
+                # занимать бюджет установки пустых мешей/коллизий.
+                var section_data: Dictionary
+                var vertices := PackedVector3Array()
+                var normals := PackedVector3Array()
+                var section_data_loaded := false
 
                 var block_origin := Vector3(
                     x % section_size,
                     y % section_size,
                     z % section_size
                 )
-                var has_visible_face := false
 
                 # Добавляем только открытые грани.
                 for face_index in range(6):
@@ -117,7 +111,18 @@ static func build_visible_sections(
                     if occupancy[neighbor_index] != 0:
                         continue
 
-                    has_visible_face = true
+                    if not section_data_loaded:
+                        if section_build_data.has(section_key):
+                            section_data = section_build_data[section_key]
+                        else:
+                            section_data = {
+                                "vertices": PackedVector3Array(),
+                                "normals": PackedVector3Array()
+                            }
+                        vertices = section_data["vertices"]
+                        normals = section_data["normals"]
+                        section_data_loaded = true
+
                     var face: Array = face_vertices[face_index]
 
                     var a: Vector3 = block_origin + face[0]
@@ -133,7 +138,7 @@ static func build_visible_sections(
                     for i in range(6):
                         normals.append(face_normals[face_index])
 
-                if has_visible_face:
+                if section_data_loaded:
                     section_data["vertices"] = vertices
                     section_data["normals"] = normals
                     section_build_data[section_key] = section_data
