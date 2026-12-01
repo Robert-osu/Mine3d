@@ -936,42 +936,20 @@ func receive_world_snapshot(
 	if chunk_index < 0 or chunk_index >= chunk_count:
 		return
 
-	# unreliable_ordered preserves packet order on this channel. Once a newer
-	# tick starts arriving, incomplete older snapshots can no longer be completed.
-	for pending_tick in pending_snapshot_chunks.keys():
-		if int(pending_tick) < server_tick:
-			pending_snapshot_chunks.erase(pending_tick)
+	var assembly_result: Dictionary = REPLICATION_NETWORK_SCRIPT.add_snapshot_chunk(
+		pending_snapshot_chunks,
+		states,
+		server_tick,
+		chunk_index,
+		chunk_count
+	)
+	pending_snapshot_chunks = assembly_result["pending_chunks"]
 
-	if not pending_snapshot_chunks.has(server_tick):
-		pending_snapshot_chunks[server_tick] = {
-			"chunk_count": chunk_count,
-			"chunks": {},
-			"received_count": 0
-		}
-
-	var assembly: Dictionary = pending_snapshot_chunks[server_tick]
-	if int(assembly["chunk_count"]) != chunk_count:
-		pending_snapshot_chunks.erase(server_tick)
+	if not assembly_result["completed"]:
 		return
 
-	var received_chunks: Dictionary = assembly["chunks"]
-	if not received_chunks.has(chunk_index):
-		received_chunks[chunk_index] = states
-		assembly["received_count"] = int(assembly["received_count"]) + 1
-		assembly["chunks"] = received_chunks
-		pending_snapshot_chunks[server_tick] = assembly
-
-	if int(assembly["received_count"]) < chunk_count:
-		return
-
-	var complete_states: Dictionary = {}
-	for chunk in received_chunks.values():
-		for player_id in chunk:
-			complete_states[player_id] = chunk[player_id]
-
-	pending_snapshot_chunks.erase(server_tick)
 	last_received_server_tick = server_tick
-	states = complete_states
+	states = assembly_result["states"]
 
 	var local_id := multiplayer.get_unique_id()
 
