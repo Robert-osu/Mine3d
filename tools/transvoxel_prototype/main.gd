@@ -33,6 +33,8 @@ var _captured_section_size := 8
 var _captured_patch_sections_x := 1
 var _captured_patch_sections_y := 1
 var _captured_patch_sections_z := 1
+var _captured_shape_experiment := false
+var _captured_shape_seed := 0
 
 
 func _ready() -> void:
@@ -105,6 +107,8 @@ func _load_capture() -> bool:
 	_captured_patch_sections_x = int(config.get_value("capture", "patch_sections_x", 1))
 	_captured_patch_sections_y = int(config.get_value("capture", "patch_sections_y", 1))
 	_captured_patch_sections_z = int(config.get_value("capture", "patch_sections_z", 1))
+	_captured_shape_experiment = bool(config.get_value("capture", "shape_experiment", false))
+	_captured_shape_seed = int(config.get_value("capture", "shape_seed", 0))
 	var expected_size := _captured_source_dimensions.x * _captured_source_dimensions.y * _captured_source_dimensions.z
 
 	var file := FileAccess.open(CAPTURE_DATA_PATH, FileAccess.READ)
@@ -121,6 +125,10 @@ func _load_capture() -> bool:
 		_captured_patch_sections_y * _captured_section_size,
 		_captured_patch_sections_z * _captured_section_size,
 		_captured_source_dimensions.x, _captured_source_dimensions.y, _captured_source_dimensions.z
+	])
+	print("Captured shape | %s | seed=%d" % [
+		"multi-scale experimental relief" if _captured_shape_experiment else "original spherical occupancy",
+		_captured_shape_seed
 	])
 	return true
 
@@ -147,7 +155,14 @@ func _create_view() -> void:
 		)
 		if _captured_mode else GRID_CENTER
 	)
-	var camera_offset := Vector3(78.0, 54.0, 78.0) if _captured_mode else Vector3(22.0, 17.0, 26.0)
+	var patch_extent := float(maxi(
+		_captured_patch_sections_x * _captured_section_size,
+		maxi(_captured_patch_sections_y * _captured_section_size, _captured_patch_sections_z * _captured_section_size)
+	))
+	var camera_offset := (
+		Vector3(patch_extent * 1.15, patch_extent * 0.8, patch_extent * 1.15)
+		if _captured_mode else Vector3(22.0, 17.0, 26.0)
+	)
 	_camera.position = target + camera_offset
 	_camera.current = true
 	_camera.fov = 48.0
