@@ -61,8 +61,9 @@ var current_command_index: int = -1
 # Время начала текущей команды (для Wait и анимаций).
 var current_command_start_time: float = 0.0
 
-# Скорость поворота/перемещения в секундах (исполняется физикой цели,
+# Скорость перемещения и поворота в секундах (исполняется физикой цели,
 # программатор только заводит намерение и ждёт завершения).
+@export var move_speed: float = 2.0
 var turn_speed_deg_per_sec: float = 180.0
 
 
@@ -185,7 +186,7 @@ func _command_duration(command: Dictionary) -> float:
 	match command_type:
 		CommandType.MOVE_FORWARD, CommandType.MOVE_BACKWARD:
 			var distance := parameters.get("distance", DEFAULT_MOVE_DISTANCE)
-			return maxf(absf(distance) / maxf(target.get("move_speed", 2.0), 0.001), 0.1)
+			return maxf(absf(distance) / maxf(move_speed, 0.001), 0.1)
 		CommandType.TURN_LEFT, CommandType.TURN_RIGHT:
 			var angle := parameters.get("angle", DEFAULT_TURN_ANGLE)
 			return maxf(absf(angle) / turn_speed_deg_per_sec, 0.1)
@@ -207,7 +208,7 @@ func _exec_wait(delta: float) -> void:
 func _exec_move(command: Dictionary, delta: float, forward: bool) -> void:
 	var parameters := command.parameters
 	var distance := parameters.get("distance", DEFAULT_MOVE_DISTANCE)
-	var speed := target.get("move_speed", 2.0)
+	var speed := move_speed
 	var duration := maxf(absf(distance) / speed, 0.001)
 	var elapsed := Time.get_ticks_msec() / 1000.0 - current_command_start_time
 

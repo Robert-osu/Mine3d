@@ -17,8 +17,8 @@ config/icon="res://Assets/icon.svg"
 
 [autoload]
 
-Network="res://Network/Network.gd"
-GameConfig="res://Scripts/GameConfig.gd"
+Network="*res://Network/Network.gd"
+GameConfig="*res://Scripts/GameConfig.gd"
 
 [display]
 
