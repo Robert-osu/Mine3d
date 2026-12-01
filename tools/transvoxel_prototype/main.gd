@@ -32,6 +32,7 @@ func _ready() -> void:
     _configure_input()
     _verify_voxel_tools()
     _print_world_configuration()
+    _create_environment()
     _create_planet()
     _create_player()
     Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -69,6 +70,27 @@ func _print_world_configuration() -> void:
     )
 
 
+func _create_environment() -> void:
+    var world_environment := WorldEnvironment.new()
+    var environment := Environment.new()
+    environment.background_mode = Environment.BG_COLOR
+    environment.background_color = Color(0.025, 0.04, 0.065)
+    environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+    environment.ambient_light_color = Color(0.62, 0.68, 0.78)
+    environment.ambient_light_energy = 0.8
+    environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+    world_environment.environment = environment
+    add_child(world_environment)
+
+    var sun := DirectionalLight3D.new()
+    sun.name = "SunLight"
+    sun.rotation_degrees = Vector3(-48.0, -32.0, 0.0)
+    sun.light_color = Color(1.0, 0.91, 0.78)
+    sun.light_energy = 1.25
+    sun.shadow_enabled = false
+    add_child(sun)
+
+
 func _create_planet() -> void:
     _planet_noise.seed = 141126
     _planet_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
@@ -84,7 +106,7 @@ func _create_planet() -> void:
     planet_mesh.mesh = _build_planet_mesh()
 
     var material := StandardMaterial3D.new()
-    material.albedo_color = Color(0.43, 0.34, 0.25)
+    material.albedo_color = Color(0.56, 0.43, 0.29)
     material.roughness = 1.0
     material.cull_mode = BaseMaterial3D.CULL_DISABLED
     planet_mesh.material_override = material
@@ -195,6 +217,17 @@ func _create_player() -> void:
     # Camera looks along local -Z; pitch is set directly in the pivot's local frame.
     _camera.rotation.x = _camera_pitch
 
+    var flashlight := SpotLight3D.new()
+    flashlight.name = "Flashlight"
+    flashlight.position = Vector3(0.0, -0.08, -0.12)
+    flashlight.light_color = Color(1.0, 0.91, 0.76)
+    flashlight.light_energy = 7.0
+    flashlight.spot_range = 36.0
+    flashlight.spot_angle = 38.0
+    flashlight.spot_angle_attenuation = 1.2
+    flashlight.shadow_enabled = false
+    _camera.add_child(flashlight)
+
 
 func _unhandled_input(event: InputEvent) -> void:
     if event is InputEventMouseButton and event.pressed:
@@ -202,6 +235,12 @@ func _unhandled_input(event: InputEvent) -> void:
 
     if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
         Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+    if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F:
+        var flashlight := _camera.get_node_or_null("Flashlight") as SpotLight3D
+        if flashlight != null:
+            flashlight.visible = not flashlight.visible
+            print("Flashlight: %s" % ("ON" if flashlight.visible else "OFF"))
 
     if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
         _camera_yaw -= event.relative.x * MOUSE_SENSITIVITY
