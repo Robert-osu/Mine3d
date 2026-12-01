@@ -466,6 +466,10 @@ func _finish_section_geometry(
     var chunk_data: Dictionary = chunks[chunk_key]
     var chunk_root: Node3D = chunk_data["root"]
 
+    # Любая успешно применённая геометрия заменяет временные грани секции.
+    # Это также покрывает первоначальную генерацию чанка и пустые секции.
+    _clear_temporary_section_faces(chunk_key, section_key)
+
     # Пустая секция не нуждается в меше.
     if vertices.is_empty():
         _clear_section_geometry(chunk_key, section_key)
