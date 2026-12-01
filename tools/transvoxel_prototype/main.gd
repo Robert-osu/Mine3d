@@ -218,6 +218,12 @@ func _rebuild_captured_patch() -> void:
 				for vertex_index in range(vertices.size()):
 					vertices[vertex_index] += offset
 				arrays[Mesh.ARRAY_VERTEX] = vertices
+				# ArrayMesh requires custom attribute slots to be PackedByteArray,
+				# even when the mesher exposes them using another packed type.
+				# This prototype does not consume custom vertex channels.
+				for custom_index in range(Mesh.ARRAY_CUSTOM0, Mesh.ARRAY_CUSTOM3 + 1):
+					if typeof(arrays[custom_index]) != TYPE_PACKED_BYTE_ARRAY:
+						arrays[custom_index] = PackedByteArray()
 				combined_mesh.add_surface_from_arrays(
 					section_mesh.surface_get_primitive_type(surface_index), arrays
 				)
