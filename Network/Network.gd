@@ -14,7 +14,7 @@ const MINING_NETWORK_SCRIPT = preload("res://Network/Modules/MiningNetwork.gd")
 var connection_network: ConnectionNetwork
 var world_network: WorldNetwork
 var bot_manager: BotManager
-var mining_network: MiningNetwork
+var mining_network
 
 
 # Параметры движения.
@@ -50,7 +50,7 @@ var input_sequence: int = 0
 # История вводов, которые ещё не подтверждены сервером.
 var pending_inputs: Array[Dictionary] = []
 
-const INVALID_MINED_CELL := MiningNetwork.INVALID_MINED_CELL
+const INVALID_MINED_CELL: Vector3i = Vector3i(-1, -1, -1)
 
 # Состояние локального предсказания.
 var local_velocity: Vector3 = Vector3.ZERO
@@ -518,7 +518,7 @@ func _simulate_server_player(
 	var sequence: int = int(input_frame.get("sequence", -1))
 
 	for request_index in range(mine_requests):
-		var mined_cell := mining_network.server_mine_block(
+		var mined_cell: Vector3i = mining_network.server_mine_block(
 			server_player,
 			current_planet,
 			settings.mining_distance,
