@@ -995,61 +995,36 @@ func _reconcile_player(
 		return
 
 	var current_planet := _get_planet()
-
 	if current_planet == null:
 		return
 
-	# Удаляем вводы, которые сервер уже обработал.
-	var remaining_inputs: Array[Dictionary] = []
-
-	for frame in pending_inputs:
-		if int(frame["sequence"]) > acknowledged_input:
-			remaining_inputs.append(frame)
-
-	pending_inputs = remaining_inputs
-
-	# Сохраняем локальную позицию до коррекции.
+	# Сохраняем позицию до применения серверной коррекции.
 	var old_position := local_player.global_position
 
-	# Восстанавливаем авторитетное состояние сервера.
-	var corrected_position := server_position
-	var corrected_velocity := server_velocity
-	var corrected_heading := server_heading
-	var corrected_grounded := server_grounded
+	var result: Dictionary = REPLICATION_NETWORK_SCRIPT.reconcile_local_state(
+		current_planet,
+		pending_inputs,
+		server_position,
+		server_velocity,
+		server_heading,
+		acknowledged_input,
+		acknowledged_buttons,
+		server_grounded,
+		settings,
+		MOVEMENT_SIMULATOR_SCRIPT
+	)
 
-	var previous_buttons := acknowledged_buttons
+	pending_inputs = result["pending_inputs"]
+	local_previous_buttons = result["previous_buttons"]
+	local_velocity = result["velocity"]
+	local_grounded = result["grounded"]
 
-	# Повторно проигрываем ВСЕ вводы, которые сервер ещё не подтвердил.
-	# Пропуск старых кадров даже при большом backlog приводит к потере
-	# предсказанного движения и повторяющимся ошибкам reconciliation.
-	for replay_index in range(pending_inputs.size()):
-		var frame: Dictionary = pending_inputs[replay_index]
-		var result := MOVEMENT_SIMULATOR_SCRIPT.simulate(
-			current_planet,
-			corrected_position,
-			corrected_velocity,
-			frame["move_input"],
-			frame["look_direction"],
-			int(frame["buttons"]),
-			previous_buttons,
-			float(frame["delta"]),
-			settings
-		)
+	var corrected_position: Vector3 = result["position"]
+	var corrected_heading: Vector3 = result["heading"]
 
-		corrected_position = result["position"]
-		corrected_velocity = result["velocity"]
-		corrected_heading = result["heading"]
-		corrected_grounded = result["grounded"]
-
-		previous_buttons = int(frame["buttons"])
-
-	local_previous_buttons = previous_buttons
-	local_velocity = corrected_velocity
-	local_grounded = corrected_grounded
-
-	# Восстанавливаем положение и ориентацию из одного состояния.
+	# Применяем рассчитанное состояние к локальному CharacterBody3D.
 	local_player.global_position = corrected_position
-	local_player.velocity = corrected_velocity
+	local_player.velocity = local_velocity
 
 	var center := current_planet.to_global(
 		current_planet.get_planet_center()
