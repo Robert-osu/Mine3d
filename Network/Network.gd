@@ -319,13 +319,14 @@ func get_player_spawn_surface_point(
 	).normalized()
 
 	var center := current_planet.get_planet_center()
-	var target_surface := center + local_direction * current_planet.RADIUS
+	var target_surface := center + local_direction * current_planet.get_surface_radius(local_direction)
 	var target_cell := current_planet.get_cell(
 		current_planet.to_global(target_surface)
 	)
 
 	var half_size := float(current_planet.SIZE) * 0.5
-	var radius_squared := current_planet.RADIUS * current_planet.RADIUS
+	var maximum_radius := current_planet.get_max_shape_radius()
+	var maximum_radius_squared := maximum_radius * maximum_radius
 
 	# Ищем ближайшую неповреждённую верхнюю ячейку.
 	# Кольца обходятся в фиксированном порядке, поэтому сервер и клиенты
@@ -344,13 +345,29 @@ func get_player_spawn_surface_point(
 
 				var dx := float(cell_x) + 0.5 - half_size
 				var dz := float(cell_z) + 0.5 - half_size
-				var remaining_radius := radius_squared - dx * dx - dz * dz
+				var horizontal_squared := dx * dx + dz * dz
+				var remaining_radius := maximum_radius_squared - horizontal_squared
 
 				if remaining_radius < 0.0:
 					continue
 
-				# Верхний геометрически возможный блок на этой колонке.
-				var surface_y := half_size + sqrt(remaining_radius)
+				# Оцениваем высоту деформированной поверхности итерациями:
+				# направление шума зависит и от найденной высоты столбца.
+				var vertical := sqrt(remaining_radius)
+				for _iteration in range(3):
+					var surface_direction := Vector3(dx, vertical, dz).normalized()
+					var surface_radius := current_planet.get_surface_radius(surface_direction)
+					remaining_radius = (
+						surface_radius * surface_radius - horizontal_squared
+					)
+					if remaining_radius <= 0.0:
+						break
+					vertical = sqrt(remaining_radius)
+
+				if remaining_radius <= 0.0:
+					continue
+
+				var surface_y := half_size + vertical
 				var top_cell_y := floori(surface_y - 0.5)
 
 				# Если верхний блок выкопан, пробуем блоки непосредственно под ним.
@@ -390,7 +407,7 @@ func get_player_spawn_position(
 	var spawn_direction := (surface_local - center).normalized()
 
 	return current_planet.to_global(
-		center + spawn_direction * (current_planet.RADIUS + 3.0)
+		center + spawn_direction * (current_planet.get_surface_radius(spawn_direction) + 3.0)
 	)
 
 func create_server_player(id: int) -> void:
