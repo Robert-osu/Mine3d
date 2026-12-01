@@ -338,8 +338,6 @@ func create_section_snapshot(
     )
 
     var origin: Vector3i = planet.get_section_origin(chunk_key, section_key)
-    var size: int = planet.SIZE
-
     for z in range(-1, planet.SECTION_SIZE + 1):
         var gz: int = origin.z + z
 
