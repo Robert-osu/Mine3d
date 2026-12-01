@@ -211,6 +211,17 @@ func _rebuild_captured_patch() -> void:
 		1
 	)
 	var sdf_usec := Time.get_ticks_usec() - sdf_started
+	SECTION_SDF_TEST.validate_global_patch_buffers(
+		_captured_occupancy,
+		_captured_source_dimensions,
+		_captured_source_origin,
+		_captured_section_origin,
+		Vector3i(_captured_patch_sections_x, _captured_patch_sections_y, _captured_patch_sections_z),
+		_captured_section_size,
+		_captured_buffer_size,
+		1,
+		section_buffers
+	)
 	var meshing_usec := 0
 	var total_vertices := 0
 	var total_triangles := 0
