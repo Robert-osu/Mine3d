@@ -143,25 +143,20 @@ func _sort_section_ids_near_player(a: Vector3i, b: Vector3i) -> bool:
         floori(float(b.y) / planet.SECTIONS_PER_CHUNK),
         floori(float(b.z) / planet.SECTIONS_PER_CHUNK)
     )
-    var distance_a: int = planet.chunk_manager.chunk_priority_distance(chunk_a)
-    var distance_b: int = planet.chunk_manager.chunk_priority_distance(chunk_b)
-    if distance_a != distance_b:
-        return distance_a < distance_b
-
-    # При равном расстоянии приоритет получает секция, центр которой ближе
-    # к центру ближайшего игрока, а не просто первая в словаре.
-    var local_a := Vector3(
+    var section_a := Vector3i(
         posmod(a.x, planet.SECTIONS_PER_CHUNK),
         posmod(a.y, planet.SECTIONS_PER_CHUNK),
         posmod(a.z, planet.SECTIONS_PER_CHUNK)
     )
-    var local_b := Vector3(
+    var section_b := Vector3i(
         posmod(b.x, planet.SECTIONS_PER_CHUNK),
         posmod(b.y, planet.SECTIONS_PER_CHUNK),
         posmod(b.z, planet.SECTIONS_PER_CHUNK)
     )
-    var center := Vector3.ONE * (planet.SECTIONS_PER_CHUNK * 0.5)
-    return local_a.distance_squared_to(center) < local_b.distance_squared_to(center)
+    return (
+        planet.chunk_manager.section_priority_distance(chunk_a, section_a)
+        < planet.chunk_manager.section_priority_distance(chunk_b, section_b)
+    )
 
 
 func start_section_jobs() -> void:
@@ -447,7 +442,6 @@ func get_debug_stats() -> Dictionary:
         "worker_tasks": section_worker_task_ids.size(),
         "active_requests": active_section_requests.size(),
         "waiting_results": get_waiting_result_count(),
-        "mesh_install_ms_total": mesh_install_time_ms,
-        "collision_install_ms_total": collision_install_time_ms,
+        "geometry_install_ms_total": mesh_install_time_ms,
         "installed_last_frame": installed_sections_last_frame
     }
