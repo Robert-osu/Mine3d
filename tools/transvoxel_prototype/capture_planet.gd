@@ -82,30 +82,33 @@ func _capture_planet_patch() -> void:
 		(PATCH_SECTIONS_Y / 2) * section_size,
 		(PATCH_SECTIONS_Z / 2) * section_size
 	)
-	var tile_volume := source_size * source_size * source_size
-	var tile_count := PATCH_SECTIONS_X * PATCH_SECTIONS_Y * PATCH_SECTIONS_Z
+	# One global occupancy volume contains every section's mesher input plus
+	# the full radius-3 SDF halo. This avoids storing and processing the same
+	# overlapping 17³ source neighborhoods 256 times.
+	var source_origin := patch_origin - Vector3i.ONE * (minimum_padding + SDF_RADIUS)
+	var patch_size := Vector3i(
+		PATCH_SECTIONS_X * section_size,
+		PATCH_SECTIONS_Y * section_size,
+		PATCH_SECTIONS_Z * section_size
+	)
+	var source_dimensions := Vector3i(
+		patch_size.x + minimum_padding + maximum_padding + SDF_RADIUS * 2 + 1,
+		patch_size.y + minimum_padding + maximum_padding + SDF_RADIUS * 2 + 1,
+		patch_size.z + minimum_padding + maximum_padding + SDF_RADIUS * 2 + 1
+	)
 	var occupancy := PackedByteArray()
-	occupancy.resize(tile_volume * tile_count)
+	occupancy.resize(source_dimensions.x * source_dimensions.y * source_dimensions.z)
 	var solid_count := 0
 
-	for tile_z in range(PATCH_SECTIONS_Z):
-		for tile_y in range(PATCH_SECTIONS_Y):
-			for tile_x in range(PATCH_SECTIONS_X):
-				var section_origin := patch_origin + Vector3i(
-					tile_x * section_size, tile_y * section_size, tile_z * section_size
-				)
-				var source_origin := section_origin - Vector3i.ONE * (minimum_padding + SDF_RADIUS)
-				var tile_index := (tile_z * PATCH_SECTIONS_Y + tile_y) * PATCH_SECTIONS_X + tile_x
-				var tile_offset := tile_index * tile_volume
-				for z in range(source_size):
-					for y in range(source_size):
-						for x in range(source_size):
-							var global_cell := source_origin + Vector3i(x, y, z)
-							var solid := planet.is_solid(global_cell.x, global_cell.y, global_cell.z)
-							var index := tile_offset + x + y * source_size + z * source_size * source_size
-							occupancy[index] = 1 if solid else 0
-							if solid:
-								solid_count += 1
+	for z in range(source_dimensions.z):
+		for y in range(source_dimensions.y):
+			for x in range(source_dimensions.x):
+				var global_cell := source_origin + Vector3i(x, y, z)
+				var solid := planet.is_solid(global_cell.x, global_cell.y, global_cell.z)
+				var index := x + y * source_dimensions.x + z * source_dimensions.x * source_dimensions.y
+				occupancy[index] = 1 if solid else 0
+				if solid:
+					solid_count += 1
 
 	var data_file := FileAccess.open(OUTPUT_DATA_PATH, FileAccess.WRITE)
 	if data_file == null:
@@ -117,6 +120,7 @@ func _capture_planet_patch() -> void:
 
 	var config := ConfigFile.new()
 	config.set_value("capture", "section_origin", patch_origin)
+	config.set_value("capture", "source_origin", source_origin)
 	config.set_value("capture", "center_section_origin", center_section)
 	config.set_value("capture", "section_size", section_size)
 	config.set_value("capture", "patch_sections_x", PATCH_SECTIONS_X)
@@ -127,6 +131,9 @@ func _capture_planet_patch() -> void:
 	config.set_value("capture", "patch_size_z", PATCH_SECTIONS_Z * section_size)
 	config.set_value("capture", "buffer_size", buffer_size)
 	config.set_value("capture", "source_size", source_size)
+	config.set_value("capture", "source_size_x", source_dimensions.x)
+	config.set_value("capture", "source_size_y", source_dimensions.y)
+	config.set_value("capture", "source_size_z", source_dimensions.z)
 	config.set_value("capture", "sdf_radius", SDF_RADIUS)
 	config.set_value("capture", "minimum_padding", minimum_padding)
 	config.set_value("capture", "maximum_padding", maximum_padding)
@@ -146,8 +153,9 @@ func _capture_planet_patch() -> void:
 	])
 	print("Center section | %s" % str(center_section))
 	print("Transvoxel padding | minimum=%d maximum=%d" % [minimum_padding, maximum_padding])
-	print("Per-section occupancy | %d³ | SDF halo=%d | total sections=%d" % [
-		source_size, SDF_RADIUS, PATCH_SECTIONS_X * PATCH_SECTIONS_Y * PATCH_SECTIONS_Z
+	print("Global occupancy | %dx%dx%d | SDF halo=%d | sections=%d" % [
+		source_dimensions.x, source_dimensions.y, source_dimensions.z,
+		SDF_RADIUS, PATCH_SECTIONS_X * PATCH_SECTIONS_Y * PATCH_SECTIONS_Z
 	])
 	print("Solid samples | %d/%d" % [solid_count, occupancy.size()])
 	print("Wrote " + OUTPUT_DATA_PATH)
