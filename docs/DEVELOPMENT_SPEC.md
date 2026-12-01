@@ -217,22 +217,31 @@ No scheduler or terrain code has been changed as part of this audit.
 
 ## 9. Current task
 
-**Active stage:** Stage 5A — Smooth visual surface prototype (Voxel Tools Transvoxel).
+**Active stage:** Stage 5A — Smooth visual surface prototype (Voxel Tools Transvoxel), followed by a separate planetary-shape experiment.
 
-**Confirmed behavior:** mining remains block-based; only the rendered surface is smoothed in this first experiment. Existing block storage, persistent deltas, server authority, network protocol, and custom collision remain unchanged.
+**Confirmed behavior:** mining remains block-based; only the rendered surface is smoothed in the first experiment. Existing block storage, persistent deltas, server authority, network protocol, and custom collision remain unchanged until a shared canonical terrain-shape function has been designed and regression-tested.
 
 **Completed prototype evidence (user-run on Godot 4.7.2):**
 
 - The official Voxel Tools v1.7x GDExtension registered and `VoxelMesherTransvoxel.build_mesh()` ran successfully.
-- EDT matched the bounded baseline exactly across the eight 16³ topology fixtures and the 32³ sphere case. Speedups ranged from 21.92× to 29.80× in the reported run; maximum and mean deviations were zero.
-- The 17³ occupancy source (11³ Transvoxel input plus radius-3 SDF halo) produced a captured Mine3d mesh with 95 vertices and 128 triangles. The capture queried the live `Planet.is_solid()` function.
-- The synthetic adjacent-section test reported 363 shared samples, zero SDF mismatches, and matching 4/4 boundary vertices.
-- The user confirmed that the unshaded/light material adjustment made the captured surface visible. A single 8³ section was too small to judge the intended surface appearance.
+- Separable EDT matched the bounded reference exactly across the tested topology fixtures and the 32³ scaling case; maximum and mean deviations were zero.
+- The real Mine3d capture queried `Planet.is_solid()` and covered a 4×8×8 grid of sections (32×64×64 blocks) at test scale 5 (planet radius 70).
+- The global occupancy volume was 41×73×73 (218,489 samples; 102,179 solid). Global EDT was cross-checked against six independently converted section buffers: 7,986 sample comparisons, zero mismatches.
+- Latest user-run timings: global SDF conversion 1,732.77 ms; Transvoxel meshing 7.56 ms; 9,154 vertices and 12,326 triangles. Compared with the earlier per-section SDF run (7,095.05 ms), global conversion was about 4.1× faster. Mesh vertex/triangle counts remained unchanged.
+- Analytic SDF fixtures passed. Adjacent-section validation reported 363 shared samples, zero mismatches, and matching boundary vertices (4/4; no missing vertices).
 
-**Current next action:** optimize and validate SDF preparation for the captured real-data volume before starting the separate terrain-shape experiment. The user ran the corrected `world_scale = 5` capture (radius 70) on Godot 4.7.2: the 4×8×8 section grid covers 32×64×64 blocks, with 9,154 vertices and 12,326 triangles. SDF preparation took 7,095.05 ms while Transvoxel took 15.59 ms. The prototype previously calculated EDT independently for all 256 sections despite their overlapping 17³ source halos. It now captures one global rectangular occupancy volume, computes global EDT fields once, and extracts each section's 11³ Transvoxel input. The viewer cross-checks representative section buffers against the previous independent 17³ method. The user's next run must confirm zero SDF mismatches, synthetic seam tests, and the new timing before we accept this optimization. Visual appearance still needs a user screenshot/review; no production runtime code has changed.
+**Visual assessment:** the user's latest screenshot shows the captured patch as a mostly uniform, flat-looking tan surface with only slight stepped variation along its outline. The screenshot does not show the whole planet. This is consistent with the current source shape: Mine3d's base occupancy is a mathematical sphere with no geological height/noise field, and the Transvoxel mesher only smooths/polygonizes the supplied occupancy-derived SDF. The successful numerical/seam tests therefore establish technical correctness of the tested conversion path, not the desired natural terrain appearance.
 
-After the larger patch is verified, the next separate experiment is deterministic, low-amplitude planetary shape variation. It must be based on one canonical world-coordinate occupancy/shape function shared by rendering, collision, mining, chunk generation, and section snapshots. Do not add independent noise only to the visual SDF. Keep shape variation separate from the mesher test until its gameplay/collision implications are agreed. Do not integrate the addon into the production section pipeline until seam behavior, visual quality, threading, memory, and comparative performance have been measured.
+**Next action — separate planetary-shape prototype:**
 
+1. Keep the Transvoxel harness isolated and use it to inspect a substantially larger real-planet surface region (and, where useful, a whole-planet view) so curvature and terrain silhouette can be judged.
+2. Prototype deterministic, multi-scale shape variation: broad low-frequency elevation changes that alter the planetary silhouette, medium-scale ridges/valleys and escarpments, and restrained fine detail. Avoid merely adding high-frequency noise or cosmetic displacement to the rendered mesh.
+3. Do not choose final amplitudes/frequencies by guesswork. Tune them against the actual planet radius, block size, section size, and desired large-world appearance; record the tested parameters and visual result.
+4. Before any production change, design one canonical deterministic shape/occupancy function in world coordinates and route all relevant consumers through it: `Planet.is_solid()`, chunk generation, section snapshots, collision queries, mining validation, and the smooth-surface capture. Do not add independent noise to only the SDF or visual mesh.
+5. Keep this shape experiment separate from Transvoxel integration. First validate deterministic results across chunk/section boundaries and confirm that rendering, collision, mining, and persistence agree. Then assess the combined visual result.
+6. Do not integrate the addon into the production section pipeline or replace the current mesher until visual quality, seam behavior, threading, memory, and comparative performance have been measured.
+
+No production terrain, collision, mining, storage, or networking code has been changed as part of the completed SDF optimization.
 ## 10. Open decisions
 
 Record answers here when confirmed by the project owner:
@@ -452,3 +461,22 @@ The user's 4×8×8 real-planet capture completed on Godot 4.7.2: 256 sections, 1
 ### Global SDF conversion experiment (2026-12-01)
 
 The user's 4×8×8 real-planet capture completed on Godot 4.7.2: 256 sections, 160 empty sections, 9,154 vertices, 12,326 triangles, SDF conversion 7,095.05 ms, Transvoxel 15.59 ms. This indicates that SDF preparation, not meshing, dominates the prototype cost. The per-section capture duplicated overlapping 17³ occupancy halos and computed two EDT fields independently for each tile. The prototype now captures one global occupancy volume (with the full radius-3 halo and asymmetric Transvoxel padding), computes global EDT fields once, and crops 11³ section buffers from that shared field. Validation compares six representative section buffers against the previous independent per-section conversion. This is a prototype optimization only; the user's next run must confirm zero mismatches and measure the new timing before it is accepted. No production runtime integration is authorized by this experiment.
+
+
+### Real-planet global SDF validation and visual review (2026-12-01)
+
+The user ran the global-SDF version of the capture/viewer on Godot 4.7.2:
+
+- Capture: planet scale 5, size 160, radius 70; patch origin (128, 48, 48); 4×8×8 sections covering 32×64×64 blocks.
+- Global occupancy source: 41×73×73 = 218,489 samples; 102,179 solid samples.
+- Global-vs-independent EDT validation: six representative sections, 7,986 sample comparisons, zero mismatches.
+- Captured patch mesh: 256 sections, 160 empty, 9,154 vertices, 12,326 triangles.
+- SDF conversion: 1,732.77 ms; Transvoxel: 7.56 ms. The previous per-section SDF path took 7,095.05 ms on the same capture shape, so the measured SDF stage improved by approximately 4.1×. Vertex and triangle counts were unchanged.
+- Plane/isolated-cell/one-cell-wall fixtures passed. The adjacent-section seam test reported 363 shared samples, zero SDF mismatches, and matching 4/4 boundary vertices with no missing vertices.
+- Godot used Intel UHD Graphics 630 through Mesa after NVIDIA DRI initialization warnings; these warnings did not prevent the reported test run.
+
+The user supplied a screenshot of the viewer. It shows a mostly uniform tan patch with a mildly irregular/stepped outline, not a richly varied mountainous surface. This is a visual-quality observation, not evidence of an SDF or seam failure. The captured geometry still comes from the current spherical `Planet.is_solid()` occupancy rule, which has no geological shape variation. The image is a surface patch, not a full-planet view.
+
+**Confirmed direction for the next isolated experiment:** create large-scale natural planetary irregularity rather than trying to obtain it by changing the smoothing settings. Explore at least three spatial scales: broad low-frequency forms that visibly change the planet silhouette; medium-scale ridges, valleys, and escarpments; and restrained fine surface detail. Parameter values are not yet selected. Shape variation must affect the authoritative world shape, not just the visual SDF. Before production adoption, one deterministic world-coordinate shape/occupancy function must be shared by rendering, collision, chunk/section generation, mining validation, and persistence-related world queries. Keep the existing runtime unchanged while the prototype is evaluated.
+
+The global SDF optimization and its reported tests do not constitute approval to integrate Transvoxel or procedural shape variation into production.
