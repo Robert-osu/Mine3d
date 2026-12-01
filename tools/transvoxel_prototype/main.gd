@@ -46,6 +46,7 @@ func _ready() -> void:
     print("Transvoxel padding: minimum=%d maximum=%d" % [min_padding, max_padding])
 
     _rebuild_mesh()
+    SectionSdfTest.run(_mesher)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
