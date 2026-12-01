@@ -129,17 +129,19 @@ static func _is_base_solid_in_bounds(
 
     var distance: float = sqrt(float(distance_squared_twice)) * 0.5
     var inverse_distance_twice := 1.0 / sqrt(float(distance_squared_twice))
-    var noise_cache: Dictionary = {}
-    if not context.is_empty():
-        noise_cache = context["noise_cache"]
-
-    var elevation := surface_elevation(
-        float(dx) * inverse_distance_twice,
-        float(dy) * inverse_distance_twice,
-        float(dz) * inverse_distance_twice,
-        planet_radius,
-        noise_cache
-    )
+    var direction_x := float(dx) * inverse_distance_twice
+    var direction_y := float(dy) * inverse_distance_twice
+    var direction_z := float(dz) * inverse_distance_twice
+    var elevation: float
+    if context.is_empty():
+        elevation = surface_elevation(
+            direction_x, direction_y, direction_z, planet_radius
+        )
+    else:
+        elevation = surface_elevation(
+            direction_x, direction_y, direction_z,
+            planet_radius, context["noise_cache"]
+        )
     return distance <= planet_radius + elevation
 
 
