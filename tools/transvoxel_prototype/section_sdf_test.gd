@@ -209,6 +209,111 @@ static func build_captured_section_buffer(
 	return buffer
 
 
+# Builds the entire captured SDF field once, then crops the exact Transvoxel
+# input region for every section. Shared samples therefore come from the same
+# global distance transforms rather than repeating EDT for each 17³ tile.
+static func build_captured_patch_buffers(
+	occupancy: PackedByteArray,
+	dimensions: Vector3i,
+	source_origin: Vector3i,
+	patch_origin: Vector3i,
+	section_counts: Vector3i,
+	section_size: int,
+	buffer_size: int,
+	minimum_padding: int
+) -> Array:
+	var expected := dimensions.x * dimensions.y * dimensions.z
+	if dimensions.x <= 0 or dimensions.y <= 0 or dimensions.z <= 0 or occupancy.size() != expected:
+		push_error("Captured patch occupancy dimensions are invalid.")
+		return []
+	var to_solid := _edt_squared_distance_rect(occupancy, dimensions, true)
+	var to_air := _edt_squared_distance_rect(occupancy, dimensions, false)
+	var buffers: Array = []
+	for tile_z in range(section_counts.z):
+		for tile_y in range(section_counts.y):
+			for tile_x in range(section_counts.x):
+				var section_origin := patch_origin + Vector3i(
+					tile_x * section_size, tile_y * section_size, tile_z * section_size
+				)
+				var buffer: Object = ClassDB.instantiate("VoxelBuffer")
+				buffer.call("create", buffer_size, buffer_size, buffer_size)
+				buffer.call("set_channel_depth", CHANNEL_SDF, DEPTH_32_BIT)
+				for z in range(buffer_size):
+					for y in range(buffer_size):
+						for x in range(buffer_size):
+							var global_sample := section_origin - Vector3i.ONE * minimum_padding + Vector3i(x, y, z)
+							var local := global_sample - source_origin
+							if local.x < 0 or local.y < 0 or local.z < 0 or local.x >= dimensions.x or local.y >= dimensions.y or local.z >= dimensions.z:
+								push_error("Global SDF volume does not cover a section input sample.")
+								return []
+							var index := _volume_index_rect(local.x, local.y, local.z, dimensions)
+							var is_solid := occupancy[index] != 0
+							var squared_distance: float = to_air[index] if is_solid else to_solid[index]
+							var distance := 3.5
+							if squared_distance <= float(SDF_SEARCH_RADIUS * SDF_SEARCH_RADIUS):
+								distance = maxf(0.001, sqrt(squared_distance) - 0.5)
+							var value := -distance if is_solid else distance
+							buffer.call("set_voxel_f", value, x, y, z, CHANNEL_SDF)
+				buffers.append(buffer)
+	return buffers
+
+
+static func _edt_squared_distance_rect(
+	occupancy: PackedByteArray,
+	dimensions: Vector3i,
+	target_solid: bool
+) -> PackedFloat64Array:
+	const INF := 1.0e20
+	var distances := PackedFloat64Array()
+	distances.resize(occupancy.size())
+	for i in range(occupancy.size()):
+		var is_solid := occupancy[i] != 0
+		distances[i] = 0.0 if is_solid == target_solid else INF
+	for axis in range(3):
+		distances = _edt_axis_pass_rect(distances, dimensions, axis)
+	return distances
+
+
+static func _edt_axis_pass_rect(
+	input_data: PackedFloat64Array,
+	dimensions: Vector3i,
+	axis: int
+) -> PackedFloat64Array:
+	var output := PackedFloat64Array()
+	output.resize(input_data.size())
+	var line_size := dimensions.x
+	var line_count := dimensions.y * dimensions.z
+	var stride := 1
+	if axis == 1:
+		line_size = dimensions.y
+		line_count = dimensions.x * dimensions.z
+		stride = dimensions.x
+	elif axis == 2:
+		line_size = dimensions.z
+		line_count = dimensions.x * dimensions.y
+		stride = dimensions.x * dimensions.y
+	var line_input := PackedFloat64Array()
+	line_input.resize(line_size)
+	for line in range(line_count):
+		var base_index := 0
+		if axis == 0:
+			base_index = (line / dimensions.y) * dimensions.x * dimensions.y + (line % dimensions.y) * dimensions.x
+		elif axis == 1:
+			base_index = (line / dimensions.x) * dimensions.x * dimensions.y + (line % dimensions.x)
+		else:
+			base_index = (line / dimensions.x) * dimensions.x + (line % dimensions.x)
+		for q in range(line_size):
+			line_input[q] = input_data[base_index + q * stride]
+		var transformed := _edt_1d(line_input)
+		for q in range(line_size):
+			output[base_index + q * stride] = transformed[q]
+	return output
+
+
+static func _volume_index_rect(x: int, y: int, z: int, dimensions: Vector3i) -> int:
+	return x + y * dimensions.x + z * dimensions.x * dimensions.y
+
+
 static func _read_global_sample(
 	buffer: Object,
 	section_origin: Vector3i,
