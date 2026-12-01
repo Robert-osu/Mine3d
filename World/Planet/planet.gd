@@ -88,8 +88,6 @@ const CHUNK_GEOMETRY = preload("res://World/Planet/planet_chunk_geometry.gd")
 const COORDINATES = preload("res://World/Planet/planet_coordinates.gd")
 const PLANET_SHAPE = preload("res://World/Planet/planet_shape.gd")
 
-const CHUNK_MANAGER_SCRIPT = preload("res://World/Planet/planet_chunk_manager.gd")
-const SECTION_MANAGER_SCRIPT = preload("res://World/Planet/planet_section_manager.gd")
 var chunk_manager
 var section_manager
 
@@ -148,10 +146,10 @@ func _enter_tree() -> void:
 
 func _ensure_managers() -> void:
     if not is_instance_valid(chunk_manager):
-        chunk_manager = CHUNK_MANAGER_SCRIPT.new(self)
+        chunk_manager = PlanetChunkManager.new(self)
 
     if not is_instance_valid(section_manager):
-        section_manager = SECTION_MANAGER_SCRIPT.new(self)
+        section_manager = PlanetSectionManager.new(self)
 
 
 func _ready() -> void:
