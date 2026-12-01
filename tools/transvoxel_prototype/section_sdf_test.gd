@@ -227,35 +227,54 @@ static func _vertex_count(mesh: Mesh) -> int:
 # separable squared Euclidean distance transform on the same occupancy volume.
 # This is deliberately a prototype benchmark, not a production converter.
 static func _benchmark_edt() -> void:
-	const SIZE := 24
+	const SMALL_SIZE := 16
+	const LARGE_SIZE := 32
 	const RADIUS := 3
 	const CLAMP_DISTANCE := 3.5
-	var occupancy := PackedByteArray()
-	occupancy.resize(SIZE * SIZE * SIZE)
+	var fixtures := [
+		{"name": "sphere", "kind": 0},
+		{"name": "plane", "kind": 1},
+		{"name": "convex corner", "kind": 2},
+		{"name": "concave corner", "kind": 3},
+		{"name": "one-cell wall", "kind": 4},
+		{"name": "narrow tunnel", "kind": 5},
+		{"name": "cave and overhang", "kind": 6},
+		{"name": "mined cell", "kind": 7}
+	]
+	print("EDT topology comparison | radius=%d | clamp=%.1f" % [RADIUS, CLAMP_DISTANCE])
+	for fixture in fixtures:
+		_benchmark_edt_case(
+			str(fixture.name),
+			int(fixture.kind),
+			SMALL_SIZE,
+			RADIUS,
+			CLAMP_DISTANCE
+		)
+	print("--- Larger-volume scaling check ---")
+	_benchmark_edt_case("sphere 32³", 0, LARGE_SIZE, RADIUS, CLAMP_DISTANCE)
 
-	for z in range(SIZE):
-		for y in range(SIZE):
-			for x in range(SIZE):
-				var p := Vector3(x, y, z) - Vector3.ONE * (float(SIZE) * 0.5)
-				var detail := (
-					0.52 * sin(p.x * 0.82 + p.z * 0.31) * cos(p.y * 0.73 - p.x * 0.27)
-					+ 0.24 * sin(p.z * 1.31 + p.y * 0.46)
-				)
-				occupancy[_volume_index(x, y, z, SIZE)] = 1 if p.length() <= 7.2 + detail else 0
 
+static func _benchmark_edt_case(
+	label: String,
+	fixture_kind: int,
+	size: int,
+	radius: int,
+	clamp_distance: float
+) -> void:
+	var occupancy := _build_fixture_occupancy(fixture_kind, size)
 	var started := Time.get_ticks_usec()
-	var baseline := _build_bounded_sdf(occupancy, SIZE, RADIUS, CLAMP_DISTANCE)
+	var baseline := _build_bounded_sdf(occupancy, size, radius, clamp_distance)
 	var baseline_usec := Time.get_ticks_usec() - started
 
 	started = Time.get_ticks_usec()
-	var to_solid := _edt_squared_distance(occupancy, SIZE, true)
-	var to_air := _edt_squared_distance(occupancy, SIZE, false)
+	var to_solid := _edt_squared_distance(occupancy, size, true)
+	var to_air := _edt_squared_distance(occupancy, size, false)
 	var edt := PackedFloat32Array()
 	edt.resize(occupancy.size())
 	for i in range(occupancy.size()):
 		var squared_distance: float = to_air[i] if occupancy[i] != 0 else to_solid[i]
-		var distance := CLAMP_DISTANCE
-		if squared_distance <= float(RADIUS * RADIUS):
+		var distance := clamp_distance
+		if squared_distance <= float(radius * radius):
 			distance = maxf(0.001, sqrt(squared_distance) - 0.5)
 		edt[i] = -distance if occupancy[i] != 0 else distance
 	var edt_usec := Time.get_ticks_usec() - started
@@ -267,25 +286,59 @@ static func _benchmark_edt() -> void:
 		max_error = maxf(max_error, error)
 		total_error += error
 	var mean_error := total_error / float(maxi(1, baseline.size()))
+	var speedup := float(baseline_usec) / float(maxi(1, edt_usec))
 	print(
-		"EDT benchmark | volume=%d³ (%d samples) | radius=%d"
-		% [SIZE, occupancy.size(), RADIUS]
-	)
-	print(
-		"Conversion time | bounded=%0.3f ms | EDT=%0.3f ms | speedup=%0.2fx"
+		"%s | %d³ | bounded=%0.3f ms | EDT=%0.3f ms | speedup=%0.2fx | max error=%0.6f | mean=%0.6f"
 		% [
+			label, size,
 			float(baseline_usec) / 1000.0,
 			float(edt_usec) / 1000.0,
-			float(baseline_usec) / float(maxi(1, edt_usec))
+			speedup, max_error, mean_error
 		]
 	)
-	print(
-		"Distance deviation | max=%0.6f | mean=%0.6f | identical=%s"
-		% [max_error, mean_error, str(max_error <= 0.00001)]
-	)
 	if max_error > 0.00001:
-		push_error("EDT and bounded baseline differ beyond the expected tolerance.")
+		push_error("EDT differs from bounded baseline for fixture '%s'." % label)
 
+
+static func _build_fixture_occupancy(kind: int, size: int) -> PackedByteArray:
+	var occupancy := PackedByteArray()
+	occupancy.resize(size * size * size)
+	var center := float(size) * 0.5
+	for z in range(size):
+		for y in range(size):
+			for x in range(size):
+				var p := Vector3(x, y, z) - Vector3.ONE * center
+			var solid := false
+			match kind:
+				0:
+					var detail := (
+						0.52 * sin(p.x * 0.82 + p.z * 0.31) * cos(p.y * 0.73 - p.x * 0.27)
+						+ 0.24 * sin(p.z * 1.31 + p.y * 0.46)
+					)
+					solid = p.length() <= float(size) * 0.30 + detail
+				1:
+					solid = x < int(center)
+				2:
+					solid = x < int(center) and y < int(center) and z < int(center)
+				3:
+					solid = x < int(center) or y < int(center) or z < int(center)
+				4:
+					solid = x == int(center) and y >= 2 and y < size - 2 and z >= 2 and z < size - 2
+				5:
+					solid = not (absf(float(y) - center) <= 1.0 and absf(float(z) - center) <= 1.0)
+				6:
+					var ground := float(y) < center + 2.0 + 1.5 * sin(float(x) * 0.35)
+					var cave_center := Vector3(center, center - 3.0, center)
+					var cave := (Vector3(x, y, z) - cave_center).length() < 4.0
+					solid = ground and not cave
+			7:
+					var detail := 0.35 * sin(p.x * 0.7) * cos(p.z * 0.6)
+					solid = p.length() <= float(size) * 0.34 + detail
+					# Remove one whole block from the otherwise solid planet.
+					if x == int(center) and y == int(center) and z == int(center):
+						solid = false
+			occupancy[_volume_index(x, y, z, size)] = 1 if solid else 0
+	return occupancy
 
 static func _build_bounded_sdf(
 	occupancy: PackedByteArray,
