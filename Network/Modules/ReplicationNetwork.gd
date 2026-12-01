@@ -47,3 +47,63 @@ static func build_snapshot_chunks(
 		chunks.append(current_chunk)
 
 	return chunks
+
+
+# Adds one received chunk and returns an updated assembly state.
+# A snapshot is complete only after every distinct chunk index has arrived.
+static func add_snapshot_chunk(
+	pending_chunks: Dictionary,
+	states: Dictionary,
+	server_tick: int,
+	chunk_index: int,
+	chunk_count: int
+) -> Dictionary:
+
+	# unreliable_ordered preserves packet order on this channel. Once a newer
+	# tick starts arriving, incomplete older snapshots can no longer be completed.
+	for pending_tick in pending_chunks.keys():
+		if int(pending_tick) < server_tick:
+			pending_chunks.erase(pending_tick)
+
+	if not pending_chunks.has(server_tick):
+		pending_chunks[server_tick] = {
+			"chunk_count": chunk_count,
+			"chunks": {},
+			"received_count": 0
+		}
+
+	var assembly: Dictionary = pending_chunks[server_tick]
+	if int(assembly["chunk_count"]) != chunk_count:
+		pending_chunks.erase(server_tick)
+		return {
+			"pending_chunks": pending_chunks,
+			"completed": false,
+			"states": {}
+		}
+
+	var received_chunks: Dictionary = assembly["chunks"]
+	if not received_chunks.has(chunk_index):
+		received_chunks[chunk_index] = states
+		assembly["received_count"] = int(assembly["received_count"]) + 1
+		assembly["chunks"] = received_chunks
+		pending_chunks[server_tick] = assembly
+
+	if int(assembly["received_count"]) < chunk_count:
+		return {
+			"pending_chunks": pending_chunks,
+			"completed": false,
+			"states": {}
+		}
+
+	var complete_states: Dictionary = {}
+	for chunk in received_chunks.values():
+		for player_id in chunk:
+			complete_states[player_id] = chunk[player_id]
+
+	pending_chunks.erase(server_tick)
+
+	return {
+		"pending_chunks": pending_chunks,
+		"completed": true,
+		"states": complete_states
+	}
