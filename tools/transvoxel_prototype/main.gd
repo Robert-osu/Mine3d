@@ -158,11 +158,13 @@ func _rebuild_mesh() -> void:
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	var label := "captured section %s" % str(_captured_section_origin) if _captured_mode else "synthetic fixture"
-	print(
+	var status_format := (
 		"Mesh rebuilt | source=%s | occupancy=%.2f ms | SDF=%.2f ms "
 		+ "| Transvoxel=%.2f ms | vertices=%d | triangles=%d"
-		% [label, occupancy_ms, sdf_ms, meshing_ms, vertices.size(), int(indices.size() / 3)]
 	)
+	print(status_format % [
+		label, occupancy_ms, sdf_ms, meshing_ms, vertices.size(), int(indices.size() / 3)
+	])
 
 
 func _build_occupancy() -> PackedByteArray:
