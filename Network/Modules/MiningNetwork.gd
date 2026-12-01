@@ -1,0 +1,126 @@
+extends RefCounted
+class_name MiningNetwork
+
+
+const INVALID_MINED_CELL := Vector3i(-1, -1, -1)
+
+
+# Tracks local hit predictions without changing the client world.
+var pending_predictions: Dictionary = {}
+
+
+func predict_requests(
+	current_planet: Planet,
+	player_position: Vector3,
+	move_input: Vector2,
+	grounded: bool,
+	look_direction: Vector3,
+	mining_distance: float,
+	sequence: int,
+	request_count: int
+) -> void:
+
+	for request_index in range(request_count):
+		var predicted_cell := INVALID_MINED_CELL
+
+		if move_input.length_squared() <= 0.05 and grounded:
+			var center := current_planet.to_global(
+				current_planet.get_planet_center()
+			)
+			var up := (player_position - center).normalized()
+			var ray_origin := player_position + up * 0.8
+			var predicted_look := look_direction.normalized()
+
+			predicted_cell = current_planet.get_mined_cell(
+				ray_origin,
+				predicted_look,
+				mining_distance
+			)
+
+		pending_predictions[Vector2i(sequence, request_index)] = {
+			"cell": predicted_cell
+		}
+
+
+# The server alone validates and applies a mining request.
+# The caller remains responsible for sending the RPC response.
+func server_mine_block(
+	server_player: ServerPlayer,
+	current_planet: Planet,
+	mining_distance: float,
+	world_network: WorldNetwork
+) -> Vector3i:
+
+	var center := current_planet.to_global(
+		current_planet.get_planet_center()
+	)
+
+	var up := (
+		server_player.position - center
+	).normalized()
+
+	# Mining is disabled while moving across the surface or airborne.
+	if server_player.move_input.length_squared() > 0.05:
+		return INVALID_MINED_CELL
+
+	if not server_player.grounded:
+		return INVALID_MINED_CELL
+
+	var ray_origin := server_player.position + up * 0.8
+	var ray_direction := server_player.look_direction.normalized()
+
+	var cell := current_planet.get_mined_cell(
+		ray_origin,
+		ray_direction,
+		mining_distance
+	)
+
+	if cell == INVALID_MINED_CELL:
+		return INVALID_MINED_CELL
+
+	if not current_planet.destroy_block(cell):
+		return INVALID_MINED_CELL
+
+	# Changes made after a joining client's world snapshot are queued
+	# separately so they are applied after the snapshot transfer.
+	if is_instance_valid(world_network):
+		world_network.queue_mined_cell(cell)
+
+	return cell
+
+
+func apply_block_destroyed(
+	current_planet: Planet,
+	cell: Vector3i
+) -> void:
+
+	if not current_planet.is_block_destroyed(cell):
+		current_planet.destroy_block(cell)
+
+
+func apply_mining_result(
+	current_planet: Planet,
+	sequence: int,
+	request_index: int,
+	server_cell: Vector3i
+) -> void:
+
+	pending_predictions.erase(Vector2i(sequence, request_index))
+
+	# Only the server decides which block was actually mined.
+	if (
+		server_cell != INVALID_MINED_CELL
+		and not current_planet.is_block_destroyed(server_cell)
+	):
+		current_planet.destroy_block(server_cell)
+
+
+func reject_sequence(sequence: int) -> void:
+	for prediction_key in pending_predictions.keys():
+		if prediction_key.x == sequence:
+			pending_predictions.erase(prediction_key)
+
+
+func clear_predictions() -> void:
+	# Predictions never modify world state, so disconnect only clears the queue.
+	pending_predictions.clear()
