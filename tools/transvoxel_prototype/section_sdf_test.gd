@@ -12,6 +12,8 @@ static func run(mesher: Object) -> void:
 	_test_plane()
 	_test_isolated_cell()
 	_test_one_cell_wall()
+	print("--- EDT versus bounded baseline benchmark ---")
+	_benchmark_edt()
 	print("--- Adjacent section seam-input test ---")
 	_test_adjacent_sections(mesher)
 
@@ -219,3 +221,207 @@ static func _vertex_count(mesh: Mesh) -> int:
 	var arrays: Array = mesh.surface_get_arrays(0)
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	return vertices.size()
+
+
+# Compares the existing bounded nearest-opposite-cell estimate with an exact
+# separable squared Euclidean distance transform on the same occupancy volume.
+# This is deliberately a prototype benchmark, not a production converter.
+static func _benchmark_edt() -> void:
+	const SIZE := 24
+	const RADIUS := 3
+	const CLAMP_DISTANCE := 3.5
+	var occupancy := PackedByteArray()
+	occupancy.resize(SIZE * SIZE * SIZE)
+
+	for z in range(SIZE):
+		for y in range(SIZE):
+			for x in range(SIZE):
+				var p := Vector3(x, y, z) - Vector3.ONE * (float(SIZE) * 0.5)
+				var detail := (
+					0.52 * sin(p.x * 0.82 + p.z * 0.31) * cos(p.y * 0.73 - p.x * 0.27)
+					+ 0.24 * sin(p.z * 1.31 + p.y * 0.46)
+				)
+				occupancy[_volume_index(x, y, z, SIZE)] = 1 if p.length() <= 7.2 + detail else 0
+
+	var started := Time.get_ticks_usec()
+	var baseline := _build_bounded_sdf(occupancy, SIZE, RADIUS, CLAMP_DISTANCE)
+	var baseline_usec := Time.get_ticks_usec() - started
+
+	started = Time.get_ticks_usec()
+	var to_solid := _edt_squared_distance(occupancy, SIZE, true)
+	var to_air := _edt_squared_distance(occupancy, SIZE, false)
+	var edt := PackedFloat32Array()
+	edt.resize(occupancy.size())
+	for i in range(occupancy.size()):
+		var squared_distance: float = to_air[i] if occupancy[i] != 0 else to_solid[i]
+		var distance := CLAMP_DISTANCE
+		if squared_distance <= float(RADIUS * RADIUS):
+			distance = maxf(0.001, sqrt(squared_distance) - 0.5)
+		edt[i] = -distance if occupancy[i] != 0 else distance
+	var edt_usec := Time.get_ticks_usec() - started
+
+	var max_error := 0.0
+	var total_error := 0.0
+	for i in range(baseline.size()):
+		var error := absf(float(baseline[i]) - float(edt[i]))
+		max_error = maxf(max_error, error)
+		total_error += error
+	var mean_error := total_error / float(maxi(1, baseline.size()))
+	print(
+		"EDT benchmark | volume=%d³ (%d samples) | radius=%d"
+		% [SIZE, occupancy.size(), RADIUS]
+	)
+	print(
+		"Conversion time | bounded=%0.3f ms | EDT=%0.3f ms | speedup=%0.2fx"
+		% [
+			float(baseline_usec) / 1000.0,
+			float(edt_usec) / 1000.0,
+			float(baseline_usec) / float(maxi(1, edt_usec))
+		]
+	)
+	print(
+		"Distance deviation | max=%0.6f | mean=%0.6f | identical=%s"
+		% [max_error, mean_error, str(max_error <= 0.00001)]
+	)
+	if max_error > 0.00001:
+		push_error("EDT and bounded baseline differ beyond the expected tolerance.")
+
+
+static func _build_bounded_sdf(
+	occupancy: PackedByteArray,
+	size: int,
+	radius: int,
+	clamp_distance: float
+) -> PackedFloat32Array:
+	var result := PackedFloat32Array()
+	result.resize(occupancy.size())
+	for z in range(size):
+		for y in range(size):
+			for x in range(size):
+				var index := _volume_index(x, y, z, size)
+				var is_solid := occupancy[index] != 0
+				var nearest_squared := radius * radius + 1
+				for dz in range(-radius, radius + 1):
+					for dy in range(-radius, radius + 1):
+						for dx in range(-radius, radius + 1):
+							var distance_squared := dx * dx + dy * dy + dz * dz
+							if distance_squared == 0 or distance_squared >= nearest_squared:
+								continue
+							var nx := x + dx
+							var ny := y + dy
+							var nz := z + dz
+							if nx < 0 or ny < 0 or nz < 0 or nx >= size or ny >= size or nz >= size:
+								continue
+							if (occupancy[_volume_index(nx, ny, nz, size)] != 0) != is_solid:
+								nearest_squared = distance_squared
+				var distance := clamp_distance
+				if nearest_squared <= radius * radius:
+					distance = maxf(0.001, sqrt(float(nearest_squared)) - 0.5)
+				result[index] = -distance if is_solid else distance
+	return result
+
+
+static func _edt_squared_distance(
+	occupancy: PackedByteArray,
+	size: int,
+	target_solid: bool
+) -> PackedFloat64Array:
+	const INF := 1.0e20
+	var distances := PackedFloat64Array()
+	distances.resize(occupancy.size())
+	for i in range(occupancy.size()):
+		var is_solid := occupancy[i] != 0
+		distances[i] = 0.0 if is_solid == target_solid else INF
+
+	# Three one-dimensional lower-envelope passes produce the exact squared
+	# Euclidean distance to the nearest target voxel centre.
+	for axis in range(3):
+		distances = _edt_axis_pass(distances, size, axis)
+	return distances
+
+
+static func _edt_axis_pass(
+	input_data: PackedFloat64Array,
+	size: int,
+	axis: int
+) -> PackedFloat64Array:
+	var output := PackedFloat64Array()
+	output.resize(input_data.size())
+	var stride := 1
+	if axis == 1:
+		stride = size
+	elif axis == 2:
+		stride = size * size
+
+	var line_input := PackedFloat64Array()
+	line_input.resize(size)
+	for line in range(size * size):
+		var base_index := 0
+		if axis == 0:
+			base_index = (line / size) * size * size + (line % size) * size
+		elif axis == 1:
+			base_index = (line / size) * size * size + (line % size)
+		else:
+			base_index = (line / size) * size + (line % size)
+
+		for q in range(size):
+			line_input[q] = input_data[base_index + q * stride]
+		var transformed := _edt_1d(line_input)
+		for q in range(size):
+			output[base_index + q * stride] = transformed[q]
+	return output
+
+
+static func _edt_1d(values: PackedFloat64Array) -> PackedFloat64Array:
+	const INF := 1.0e20
+	var size := values.size()
+	var result := PackedFloat64Array()
+	result.resize(size)
+	var sites := PackedInt32Array()
+	sites.resize(size)
+	var boundaries := PackedFloat64Array()
+	boundaries.resize(size + 1)
+
+	var first_site := -1
+	for q in range(size):
+		if values[q] < INF * 0.5:
+			first_site = q
+			break
+	if first_site == -1:
+		for q in range(size):
+			result[q] = INF
+		return result
+
+	var k := 0
+	sites[0] = first_site
+	boundaries[0] = -INF
+	boundaries[1] = INF
+	for q in range(first_site + 1, size):
+		if values[q] >= INF * 0.5:
+			continue
+		var intersection := (
+			(values[q] + float(q * q))
+			- (values[sites[k]] + float(sites[k] * sites[k]))
+		) / float(2 * (q - sites[k]))
+		while k > 0 and intersection <= boundaries[k]:
+			k -= 1
+			intersection = (
+				(values[q] + float(q * q))
+				- (values[sites[k]] + float(sites[k] * sites[k]))
+			) / float(2 * (q - sites[k]))
+		k += 1
+		sites[k] = q
+		boundaries[k] = intersection
+		boundaries[k + 1] = INF
+
+	k = 0
+	for q in range(size):
+		while boundaries[k + 1] < float(q):
+			k += 1
+		var delta := q - sites[k]
+		result[q] = float(delta * delta) + values[sites[k]]
+	return result
+
+
+static func _volume_index(x: int, y: int, z: int, size: int) -> int:
+	return x + y * size + z * size * size
