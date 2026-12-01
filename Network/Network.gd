@@ -773,7 +773,7 @@ func input_rejected(sequence: int) -> void:
 			remaining_inputs.append(frame)
 	pending_inputs = remaining_inputs
 
-	mining_network.reject_sequence(sequence)
+	mining_network.reject_sequence(sequence, _get_planet())
 
 
 func _is_finite_vector2(value: Vector2) -> bool:
