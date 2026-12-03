@@ -12,10 +12,12 @@ def strip_and_check(v):
 Username = Annotated[
     str, 
     BeforeValidator(strip_and_check),
-    Field(min_length=6, max_length=16),
+    Field(min_length=3, max_length=20),
 ]
 
-players = {}
+
+players: dict[int, dict] = {}
+usernames: set[str] = set()
 next_player_id = 1000001
 
 class PlayerCreate(BaseModel):
@@ -28,14 +30,20 @@ app = FastAPI(
 )
 
 @app.get("/health")
-async def health_check():
+def health_check():
     return {
         "status": "ok",
         "service": "mines3d-backend"
     }
 
 @app.post("/players", status_code=201)
-async def create_player(player: PlayerCreate):
+def create_player(player: PlayerCreate):
+    if player.username in usernames:
+        raise HTTPException(
+            status_code=409,
+            detail="Такое имя уже существует"
+        )
+
     global next_player_id
 
     new_player = {
@@ -43,17 +51,34 @@ async def create_player(player: PlayerCreate):
         "username": player.username
     }
 
-    players[new_player["id"]] = new_player
+    players[next_player_id] = new_player
+    usernames.add(player.username)
     next_player_id += 1
 
     return new_player
 
 @app.get("/players/{player_id}")
-async def get_player(player_id: int):
-    if players[player_id]:
-        return players[player_id]["username"]
+def get_player(player_id: int):
+    player = players.get(player_id)
+
+    if player is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Игрок не найден"
+        )
     
-    raise HTTPException(
-        status_code=404,
-        detail="Player not found"
-    )
+    return player
+
+@app.get("/players")
+def get_players_list():
+    return list(players.values())
+
+@app.delete("/players/{player_id}", status_code=204)
+def delete_player(player_id: int):
+    if player_id not in players:
+        raise HTTPException(
+            status_code=404,
+            detail="Этого игрока не существует"
+        )
+    usernames.discard(players[player_id]["username"])
+    del players[player_id]
